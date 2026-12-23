@@ -44,7 +44,9 @@ export const testName = (name) => NAMES.get(plain(name)) || String(name || '').t
 
 const unitKey = (u) => String(u || '').toLowerCase().replace(/\s+/g, '').replace(/µ|μ/g, 'u')
   .replace(/^gms?\/dl$|^gm%$|^g%$/, 'g/dl').replace(/^mgs?%$|^mg\/100ml$/, 'mg/dl')
-  .replace(/^(cells|\/)?\/?(ul|cumm|cu\.?mm\.?|mm3)$/, '/ul');
+  .replace(/^(cells|\/)?\/?(ul|cumm|cu\.?mm\.?|mm3)$/, '/ul')
+  // "IU" is often read off a page as "lU", and uIU/mL and mIU/L are the same amount.
+  .replace(/^([um]?)[l1]u\//, '$1iu/').replace(/^miu\/l$/, 'uiu/ml');
 
 const GLUCOSE = new Set(['Fasting sugar', 'Sugar after food', 'Random sugar']);
 
@@ -56,6 +58,7 @@ const convert = (name, unit) => {
   if (u === '/ul') return ['/uL', 1];
   if (u === 'g/dl') return ['g/dL', 1];
   if (u === 'mg/dl') return ['mg/dL', 1];
+  if (u === 'uiu/ml') return ['uIU/mL', 1];
   return [String(unit || '').trim(), 1];
 };
 
