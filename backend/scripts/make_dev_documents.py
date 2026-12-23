@@ -31,6 +31,11 @@ DOCUMENTS = {
     "bill_readable.png": (
         "INVOICE\nHospital: Lakeside Pharmacy\nDate: 2026-09-20\nTotal: 840.00\n"
     ),
+    # From a medical shop, twelve days later, naming no doctor.
+    "bill_medicines.png": (
+        "INVOICE\nBill No: SM-2291\nHospital: Sunrise Medicals\nDate: 2026-10-02\n"
+        "Rx: AMOXYCILLIN 500 CAPS\nRx: PARACETAMOL 650\nTotal: 212.50\n"
+    ),
     "unreadable.png": None,
 }
 

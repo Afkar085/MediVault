@@ -16,6 +16,12 @@ client = Groq(api_key=settings.GROQ_API_KEY, timeout=90.0, max_retries=1)
 # read". A rate limit or a gateway error is waited out first; if it still will
 # not answer, the caller keeps the text and leaves the details blank.
 MAX_ATTEMPTS = 3
+
+# The same list the app offers when a bill is edited.
+BILL_CATEGORIES = (
+    "Consultation Fee", "Pharmacy", "Lab Test", "Hospital Admission", "Surgery", "Scan/Imaging", "Emergency",
+    "Physiotherapy", "Dental", "Eye Care", "Vaccination", "Insurance", "Other",
+)
 BACKOFF_SECONDS = (1.5, 4.0)
 
 
@@ -81,6 +87,8 @@ Return ONLY a JSON object with these fields (use null if not found):
     "diagnosis": "diagnosis or condition",
     "recommendations": "doctor recommendations or instructions",
     "bill_amount": null,
+    "bill_number": "bill, invoice or receipt number exactly as printed, or null",
+    "bill_category": "one of the bill types below, or null",
     "medicines": [
         {{
             "name": "medicine name",
@@ -92,9 +100,9 @@ Return ONLY a JSON object with these fields (use null if not found):
 }}
 
 Rules for document_category:
-- If it's a prescription or has medicines listed: "prescription"
-- If it's a lab report, blood test, urine test, pathology report: "lab_report"
-- If it's a bill, invoice, receipt with amounts: "bill"
+- If it's a bill, invoice or receipt with prices or a total to pay: "bill". This includes a pharmacy bill that lists medicines.
+- If a doctor wrote or printed which medicines to take: "prescription"
+- If it's a lab report, blood test, urine test, scan or pathology report: "lab_report"
 - If it's a discharge summary from hospital: "discharge_summary"
 - Otherwise: "other"
 
@@ -113,6 +121,10 @@ Rules for document_date:
 Rules for bill_amount:
 - If this is a bill/invoice/receipt, extract the total amount as a number (no currency symbol)
 - If not a bill, set to null
+
+Rules for bill_number and bill_category:
+- Only for a bill. bill_number is what follows "Bill No", "Invoice No", "Receipt No" or similar. Never a phone, GST, licence or patient number.
+- bill_category is one of: {", ".join(BILL_CATEGORIES)}.
 
 Return only the JSON, no explanation.
 """
@@ -139,6 +151,43 @@ Return only the JSON, no explanation.
             "Failed to parse extraction JSON (%s); %d characters returned", e, len(raw)
         )
         return {}
+
+
+def group_pages(texts: list):
+    """Which pages belong to the same document: [[0, 1], [2]], or None if it
+    could not be worked out.
+
+    Someone photographs a prescription, a bill and a two-page report and adds
+    all four at once. Read as one document they came out as one muddled record.
+    """
+    pages = "\n\n".join(f"=== PAGE {i + 1} ===\n{(t or '').strip()[:1500] or '(nothing readable)'}" for i, t in enumerate(texts))
+    prompt = f"""
+These {len(texts)} pages were photographed together. Work out which pages are parts of the same document.
+
+{pages}
+
+Return ONLY a JSON object: {{"documents": [[1, 2], [3]]}}
+
+Rules:
+- Every page number from 1 to {len(texts)} appears exactly once.
+- A prescription, a bill, a lab report and a discharge summary are always separate documents, even from the same hospital on the same day.
+- Two bills with different numbers or different totals are separate documents.
+- Put pages together only when one continues the other ("Page 2 of 2", the same bill or report number, a table that carries on) or when they are photos of the same page.
+- Two prescriptions with different dates or different doctors are separate documents.
+- A page with nothing readable goes with the page before it.
+"""
+    response = _ask(prompt)
+    if response is None:
+        return None
+    try:
+        groups = [[int(p) - 1 for p in g] for g in json.loads(response.choices[0].message.content or "{}")["documents"] if g]
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
+        logger.error("Failed to parse page groups (%s)", type(e).__name__)
+        return None
+    if sorted(p for g in groups for p in g) != list(range(len(texts))):
+        logger.error("Page groups did not cover every page once")
+        return None
+    return sorted(sorted(g) for g in groups)
 
 
 def extract_lab_rows(ocr_text: str):

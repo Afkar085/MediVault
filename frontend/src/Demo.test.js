@@ -29,14 +29,14 @@ test('a link ending in ?demo opens the demo with no sign-in screen', async () =>
   expect(window.location.search).toBe('');
 });
 
-test('the bar has Summary where Family was, and family lives in Profile', async () => {
+test('the bar has the page for the doctor, and family lives in Profile', async () => {
   render(<App />);
   fireEvent.click(screen.getByRole('button', { name: /try the demo/i }));
   await screen.findByText(/, Asha$/);
 
   expect(within(bar()).queryByRole('button', { name: /family/i })).toBeNull();
 
-  fireEvent.click(within(bar()).getByRole('button', { name: /summary/i }));
+  fireEvent.click(within(bar()).getByRole('button', { name: /for doctor/i }));
   expect(await screen.findByRole('heading', { name: /taking now/i })).toBeInTheDocument();
   expect(await screen.findByText('Naproxen 250 mg')).toBeInTheDocument();
 

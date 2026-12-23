@@ -44,11 +44,14 @@ export default function TopBar() {
           <span>Medi<em>Vault</em></span>
         </button>
         <div className="band-actions">
+          <button className={'band-link' + (nav.page === 'journey' ? ' on' : '')} onClick={() => navigate('journey')} aria-label="All visits, by date">
+            <Icon name="calendar_month" size={20} /> Visits
+          </button>
           <button className={'band-link' + (nav.page === 'search' ? ' on' : '')} onClick={() => navigate('search')} aria-label="Search the records">
             <Icon name="search" size={20} /> Search
           </button>
           <button className={'band-link' + (nav.page === 'summary' ? ' on' : '')} onClick={() => navigate('summary')} aria-label="Summary to show a doctor">
-            <Icon name="assignment" size={20} /> Summary
+            <Icon name="assignment" size={20} /> For doctor
           </button>
           <button className={'band-link' + (nav.page === 'profile' ? ' on' : '')} onClick={() => navigate('profile')} aria-label="Your account and sign out">
             <Icon name="person" size={20} /> Account
@@ -57,6 +60,7 @@ export default function TopBar() {
             <Icon name="add" size={20} /> Add document
           </button>
         </div>
+        <button className="band-search" onClick={() => navigate('search')} aria-label="Search the records"><Icon name="search" size={22} /></button>
         {sel && (
           <button className="member-chip" onClick={() => setOpen(true)} aria-label={'Switch family member, currently ' + sel.name}>
             <span className="member-av">{sel.name[0].toUpperCase()}</span>

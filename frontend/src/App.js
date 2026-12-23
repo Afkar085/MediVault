@@ -81,7 +81,7 @@ const savedMember = () => {
 // user refresh, the server will have settled the record's status by then.
 const POLL_LIMIT = Math.ceil((11 * 60 * 1000) / POLL);
 
-const TOP_PAGES = new Set(['home', 'search', 'summary', 'profile']);
+const TOP_PAGES = new Set(['home', 'journey', 'search', 'summary', 'profile']);
 
 // What a history entry may carry: the page and small navigation params. Never
 // record contents (see the note on navigate below).
@@ -104,6 +104,7 @@ function MainApp({ onLogout }) {
   // null when closed, otherwise the type to start the add sheet on.
   const [addOpen, setAddOpen] = useState(null);
   const [addVisit, setAddVisit] = useState(null);
+  const [addDoctor, setAddDoctor] = useState('');
   const [justFiled, setJustFiled] = useState(null);
   // The review card: opens by itself when a document finishes reading.
   const [reviewRec, setReviewRec] = useState(null);
@@ -223,6 +224,13 @@ function MainApp({ onLogout }) {
     setReviewRec(record);
     const { page, ...params } = navRef.current;
     window.history.pushState({ kind: 'review', recordId: record.id, page, params }, '');
+  }, []);
+
+  // Straight on to the next one, without a trip back to Home in between.
+  const reviewNext = useCallback((record) => {
+    setReviewRec(record);
+    const { page, ...params } = navRef.current;
+    window.history.replaceState({ kind: 'review', recordId: record.id, page, params }, '');
   }, []);
 
   const closeReview = useCallback(() => {
@@ -418,7 +426,7 @@ function MainApp({ onLogout }) {
   }, [hasPending, sel, loadRecs]);
 
   const { docGroups, docNameMap, sortedDocs } = useMemo(() => buildDocGroups(records), [records]);
-  const visits = useMemo(() => recentVisits(records), [records]);
+  const visits = useMemo(() => recentVisits(records, Infinity), [records]);
 
   const handleSelChange = useCallback((profile) => {
     setSel(profile);
@@ -450,8 +458,11 @@ function MainApp({ onLogout }) {
   // Opened plain from the + button, or from inside a document with the visit
   // it belongs to, so a bill added a day later still lands beside the
   // prescription it goes with.
-  const showUpload = useCallback((type, visit) => {
+  // From a doctor's page only the doctor is known; the server picks the visit
+  // by the date on the document.
+  const showUpload = useCallback((type, visit, doctorName = '') => {
     setAddVisit(visit && visit.doctorName ? visit : null);
+    setAddDoctor(doctorName);
     // 'auto' means the reader decides what kind of document it is.
     setAddOpen(typeof type === 'string' && type ? type : 'auto');
   }, []);
@@ -502,7 +513,7 @@ function MainApp({ onLogout }) {
       } else if (!data.duplicate) {
         showToast(visit
           ? 'Added to the visit with ' + drN(visit.doctorName) + '. Reading it now'
-          : 'Saved. Reading the details now');
+          : files.length > 1 && !details.one_document ? 'Saved. Reading and sorting them now' : 'Saved. Reading the details now');
       }
       return true;
     } catch (e) {
@@ -513,6 +524,23 @@ function MainApp({ onLogout }) {
       uploadLockRef.current = false;
     }
   }, [sendUpload, sel, profiles, showToast, loadRecs]);
+
+  // A bill with no paper: the amount, and where it was, typed in.
+  const submitBill = useCallback(async ({ profileId, bill, visit }) => {
+    if (uploadLockRef.current) return false;
+    uploadLockRef.current = true;
+    try {
+      await API.post('/profiles/' + profileId + '/bills', { ...bill, visit_id: visit?.visitId || null });
+      setAddOpen(null);
+      if (profileId === sel?.id) await loadRecs(profileId);
+      showToast(visit ? 'Bill added to the visit with ' + drN(visit.doctorName) : 'Bill saved');
+      return true;
+    } catch (e) {
+      const detail = e?.response?.data?.detail;
+      showToast(typeof detail === 'string' ? detail : 'Couldn’t save the bill. Try again.', 'error');
+      return false;
+    } finally { uploadLockRef.current = false; }
+  }, [sel, loadRecs, showToast]);
 
   // Attach documents to an EXISTING record (as extra pages of the same visit)
   // rather than creating a second record. This is what stops a visit from
@@ -594,7 +622,7 @@ function MainApp({ onLogout }) {
     navigate,
     updateNavParams,
     goBack,
-    openRecord, openReview, setReviewGuard,
+    openRecord, openReview, reviewNext, setReviewGuard,
     showRecord,
     retryRecord,
     setLeaveGuard,
@@ -608,7 +636,7 @@ function MainApp({ onLogout }) {
   }), [
     profiles, sel, handleSelChange, addProfile, updateProfile, removeProfile, deleteAccount,
     records, loading, loadError, waking, refreshRecords, docGroups, docNameMap, sortedDocs,
-    nav, navigate, updateNavParams, goBack, openRecord, openReview, setReviewGuard, showRecord, retryRecord, setLeaveGuard,
+    nav, navigate, updateNavParams, goBack, openRecord, openReview, reviewNext, setReviewGuard, showRecord, retryRecord, setLeaveGuard,
     showToast, showUpload, justFiled, dismissFiled, dismissedDupes, keepDuplicates, attachDocuments,
     uploading, onLogout,
   ]);
@@ -661,6 +689,8 @@ function MainApp({ onLogout }) {
             visits={visits}
             visitsProfileId={sel.id}
             initialVisit={addVisit}
+            doctorName={addDoctor}
+            onTypeBill={submitBill}
             onSubmit={submitUpload}
             onClose={() => setAddOpen(null)}
             onReject={(msg) => showToast(msg, 'error')}

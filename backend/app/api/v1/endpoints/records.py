@@ -18,7 +18,7 @@ from app.limiter import AI_QUESTIONS_PER_DAY, limiter
 from app.logger import logger
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 from uuid import UUID
 from groq import Groq
@@ -398,6 +398,50 @@ def move_to_visit(profile_id: str, record_id: str, body: VisitChoice, user_id: s
         supabase.table("records").update({"visit_id": target, "updated_at": _now()}).eq("id", record_id).execute()
         visits.drop_if_empty(existing.get("visit_id"))
     return _owned_record(profile_id, user_id, record_id)
+
+
+class TypedBill(BaseModel):
+    """A bill with no paper: only what the person remembers of it."""
+
+    bill_amount: float = Field(gt=0, le=99_999_999)
+    hospital_name: Optional[str] = Field(default=None, max_length=200)
+    document_date: Optional[date] = None
+    visit_id: Optional[UUID] = None
+
+
+@router.post("/{profile_id}/bills", response_model=None)
+def add_typed_bill(profile_id: str, body: TypedBill, user_id: str = Depends(get_current_user)):
+    _assert_profile_owned(profile_id, user_id)
+    if body.document_date and body.document_date > date.today() + timedelta(days=1):
+        raise HTTPException(status_code=400, detail="The date on a bill can't be in the future.")
+    row = {
+        "profile_id": profile_id, "document_type": "Bill", "document_category": "bill", "status": "done",
+        "bill_amount": body.bill_amount, "hospital_name": (body.hospital_name or "").strip() or None,
+        "document_date": (body.document_date or date.today()).isoformat(), "updated_at": _now(),
+    }
+    if has_checked_column():
+        row["checked_at"] = _now()  # a person typed it, so there is nothing to check
+    if body.visit_id and has_visit_column():
+        if not visits.owned(str(body.visit_id), profile_id):
+            raise HTTPException(status_code=404, detail="That visit is no longer there.")
+        row["visit_id"] = str(body.visit_id)
+    made = supabase.table("records").insert(row).execute().data[0]
+    return _owned_record(profile_id, user_id, made["id"])
+
+
+class DoctorName(BaseModel):
+    names: List[str] = Field(min_length=1, max_length=20)
+    to: str = Field(min_length=2, max_length=200)
+
+
+@router.put("/{profile_id}/doctors")
+def rename_doctor(profile_id: str, body: DoctorName, user_id: str = Depends(get_current_user)):
+    """Correct a doctor's name on every document. Two spellings given the same
+    name become one doctor."""
+    _assert_profile_owned(profile_id, user_id)
+    if not visits.doctor_key(body.to):
+        raise HTTPException(status_code=400, detail="Type the doctor's name.")
+    return {"changed": visits.rename_doctor(profile_id, body.names, body.to)}
 
 
 @router.delete("/{profile_id}/records/{record_id}")

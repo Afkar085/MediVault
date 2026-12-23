@@ -503,6 +503,9 @@ def extract_from_dev_text(text: str) -> dict:
         data["document_category"], data["document_type"] = "bill", "Other"
         m = re.search(r"Total:\s*([\d.]+)", text, re.I)
         data["bill_amount"] = float(m.group(1)) if m else None
+        m = re.search(r"Bill No:\s*(\S+)", text, re.I)
+        data["bill_number"] = m.group(1) if m else None
+        data["bill_category"] = "Pharmacy" if re.search(r"pharmacy|medicals", lowered) else None
     elif "lab report" in lowered or "result:" in lowered:
         data["document_category"], data["document_type"] = "lab_report", "Lab Report"
     else:
@@ -548,6 +551,20 @@ class _Completions:
                 name, *rest = [p.strip() for p in m.group(1).split("|")] + ["", "", ""]
                 rows.append({"test": name, "result": rest[0], "unit": rest[1] or None, "normal_range": rest[2] or None})
             return _Resp(json.dumps({"results": rows}))
+
+        # Which pages belong together: a page carries on from the one before
+        # when it names the same doctor and day and is the same kind.
+        if kwargs.get("response_format") and "were photographed together" in prompt:
+            groups, before = [], None
+            for n, page in re.findall(r"=== PAGE (\d+) ===\n(.*?)(?=\n\n=== PAGE|\n\nReturn ONLY)", prompt, re.S):
+                d = extract_from_dev_text(page)
+                key = (d["document_category"], d["doctor_name"], d["document_date"])
+                if groups and key[1] and key == before:
+                    groups[-1].append(int(n))
+                else:
+                    groups.append([int(n)])
+                before = key
+            return _Resp(json.dumps({"documents": groups}))
 
         # Structured extraction.
         if kwargs.get("response_format"):

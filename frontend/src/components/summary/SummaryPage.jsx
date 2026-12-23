@@ -94,7 +94,7 @@ function SummaryBody({ summary, health, labs = [], onOpen, big = false }) {
         <section className="card summary-card" aria-labelledby="sum-report">
           <h2 id="sum-report" className="summary-lbl">Latest report</h2>
           <button className="summary-row" onClick={() => onOpen(report)}>
-            <span className="summary-main">{report.diagnosis || 'Lab report'}</span>
+            <span className="summary-main">{report.diagnosis || 'Report'}</span>
             <span className="summary-side">{fmt(report.document_date) || 'No date'}</span>
           </button>
         </section>
@@ -124,7 +124,8 @@ export default function SummaryPage() {
 
   return (
     <div>
-      <PageHeader title={sel ? first + '’s summary' : 'Summary'} sub="One screen to show any doctor" />
+      <PageHeader title={sel ? first + '’s summary' : 'Summary'} sub="Everything a doctor asks first" />
+      <button className="btn btn-primary btn-block no-print summary-open" onClick={() => setShowing(true)}><Icon name="visibility" size={20} /> Show to the doctor</button>
       {sel && !(sel.allergies?.length || sel.conditions?.length || sel.long_term_medicines?.length) && (
         <button className="summary-add-health no-print" onClick={() => navigate('profile')}>
           <Icon name="favorite" size={16} /> Add allergies, conditions and daily medicines
@@ -133,7 +134,6 @@ export default function SummaryPage() {
       <SummaryBody summary={summary} health={sel} labs={labs} onOpen={openRecord} />
       {labs.length > 0 && <button className="btn btn-secondary btn-block no-print" onClick={() => navigate('labs')}>See all results and graphs</button>}
       <div className="summary-actions no-print">
-        <button className="btn btn-primary btn-block" onClick={() => setShowing(true)}>Show to the doctor</button>
         <button className="btn btn-secondary btn-block" onClick={() => window.print()}>Save as PDF or print</button>
       </div>
       <p className="summary-note">Made from the documents saved here, read automatically. It may contain mistakes. Not medical advice.</p>

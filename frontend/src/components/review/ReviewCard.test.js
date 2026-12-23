@@ -174,3 +174,19 @@ test('a red medicine offers no guessed name, only "It’s right" or fixing it', 
   expect(within(card).getByRole('button', { name: 'Fix the name' })).toBeInTheDocument();
   expect(within(card).getByText('Pantoprazole')).toBeInTheDocument();   // no "(40mg)"
 });
+
+test('documents added together are checked one after another; older ones are left alone', async () => {
+  const second = { ...READ, id: 'r-second', document_category: 'bill', hospital_name: 'Corner Medicals', bill_amount: 90, medicines: [], created_at: '2026-11-17T10:00:20Z' };
+  const old = { ...READ, id: 'r-old2', hospital_name: 'Old Clinic', medicines: [], created_at: '2026-10-01T10:00:00Z' };
+  mockApi(() => [READ, second, old]);
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: /^check$/i }));
+  fireEvent.click((await screen.findAllByRole('button', { name: /needs review/i })).find(b => /anusha/i.test(b.textContent) && !/bill/i.test(b.textContent)));
+  const save = await screen.findByRole('button', { name: /check the next \(1\)/i });
+  API.put.mockImplementation((url) => Promise.resolve({ data: { ...(url.includes('r-second') ? second : url.includes('r-old2') ? old : READ), checked_at: 'now' } }));
+  await act(async () => { fireEvent.click(save); });
+  const card = await screen.findByRole('dialog', { name: /check what was read/i });
+  await waitFor(() => expect(within(card).getByText('Corner Medicals')).toBeInTheDocument());
+  await act(async () => { fireEvent.click(within(card).getByRole('button', { name: 'Save' })); });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});

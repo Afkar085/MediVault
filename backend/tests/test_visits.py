@@ -196,3 +196,147 @@ def test_the_weekly_check_fails_when_a_model_is_gone(forget, monkeypatch):
     monkeypatch.setattr(ocr, "client", _groq(set(), both[:1], []))
     r = TestClient(app).get("/health/reader")
     assert (r.status_code, r.json()["models"]) == (503, both[1:])
+
+
+# ── filing by itself ─────────────────────────────────────────────────────────
+
+def _all(env):  # noqa: F811
+    return env.client.get(f"/api/v1/profiles/{env.asha}/records", headers=env.auth).json()
+
+
+def _send_many(env, *names, **data):  # noqa: F811
+    r = env.client.post(f"/api/v1/upload/{env.asha}", headers=env.auth, data=data,
+                        files=[("files", (n, io.BytesIO(env.docs[n]), "image/png")) for n in names])
+    assert r.status_code == 200, r.text
+    return _all(env)
+
+
+def test_a_shop_bill_finds_its_prescription_by_the_medicines(env):  # noqa: F811
+    """Bought somewhere else, twelve days later, no doctor's name on it."""
+    rx = _send(env, "rx_readable.png")
+    bill = _send(env, "bill_medicines.png")
+    assert bill["visit_id"] == rx["visit_id"] and bill["document_date"] == "2026-10-02"
+    assert (bill["bill_number"], bill["bill_category"], bill["bill_amount"]) == ("SM-2291", "Pharmacy", 212.5)
+    assert bill["doctor_name"] is None
+
+
+@pytest.mark.parametrize("name, word", [
+    ("TAB. AZEE 500MG", "azee"), ("Azee 500", "azee"), ("Syp Crocin DS", "crocin"), ("500 mg", "mg"), ("", ""), (None, ""),
+])
+def test_the_brand_is_what_identifies_a_medicine(name, word):
+    assert visits.brand(name) == word
+
+
+def test_a_bill_for_other_medicines_is_not_guessed(env):  # noqa: F811
+    _send(env, "rx_readable.png")
+    record = {"profile_id": env.asha, "document_date": "2026-10-02"}
+    assert visits.by_medicines(record, ["Paracetamol", "Insulin", "Metformin"]) is None
+    assert visits.by_medicines({**record, "document_date": "2026-01-02"}, ["Paracetamol"]) is None  # before it was prescribed
+    assert visits.by_medicines(record, ["Paracetamol"])
+
+
+def test_files_added_together_become_a_document_each_in_one_visit(env):  # noqa: F811
+    found = _send_many(env, "bill_readable.png", "rx_readable.png", "rx_second_page.png", "lab_readable.png")
+    by = {r["document_category"]: r for r in found}
+    assert len(found) == 3 and {r["status"] for r in found} == {"done"}
+    assert [len(by[c]["files"]) for c in ("prescription", "bill", "lab_report")] == [2, 1, 1]
+    assert [f["page_number"] for f in by["prescription"]["files"]] == [1, 2]
+    assert sorted(m["name"] for m in by["prescription"]["medicines"]) == ["AMOXICILLIN 500MG", "CETIRIZINE 10MG", "PARACETAMOL 650MG"]
+    assert not by["bill"]["medicines"] and by["lab_report"]["lab_results"]
+    assert {r["visit_id"] for r in found} == {by["prescription"]["visit_id"]} != {None}
+    for r in found:  # the page it opens on is one of its own
+        assert r["file_path"] in [f["file_path"] for f in r["files"]]
+
+
+def test_pages_said_to_be_one_document_stay_one(env):  # noqa: F811
+    found = _send_many(env, "bill_readable.png", "rx_readable.png", one_document="true")
+    assert len(found) == 1 and len(found[0]["files"]) == 2
+
+
+@pytest.mark.parametrize("answer", [None, [[0, 1]], RuntimeError("down")])
+def test_pages_that_cannot_be_told_apart_stay_together(env, monkeypatch, answer):  # noqa: F811
+    from app.services import ai_extractor
+
+    def fake(_texts):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(ai_extractor, "group_pages", fake)
+    found = _send_many(env, "bill_readable.png", "rx_readable.png")
+    assert len(found) == 1 and found[0]["status"] == "done"
+
+
+@pytest.mark.parametrize("reply, groups", [
+    ('{"documents": [[3], [2, 1]]}', [[0, 1], [2]]), ('{"documents": [[1], [2]]}', None),
+    ('{"documents": [[1, 2], [2, 3]]}', None), ('{"nothing": 1}', None), ("not json", None),
+])
+def test_every_page_must_be_placed_exactly_once(monkeypatch, reply, groups):
+    from app.services import ai_extractor
+    message = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=reply))])
+    monkeypatch.setattr(ai_extractor, "_ask", lambda _p: message)
+    assert ai_extractor.group_pages(["a", "b", "c"]) == groups
+
+
+def test_a_retry_after_separating_changes_nothing(env):  # noqa: F811
+    from app.services.record_pipeline import process_ocr
+    found = _send_many(env, "bill_readable.png", "rx_readable.png")
+    first = found[0]
+    process_ocr(first["id"], [{"file_path": f["file_path"]} for f in first["files"]], ["image/png"])
+    again = _all(env)
+    assert [(r["id"], len(r["files"]), len(r["medicines"])) for r in again] == [(r["id"], len(r["files"]), len(r["medicines"])) for r in found]
+
+
+def test_what_follows_a_visit_joins_it_however_late(env):  # noqa: F811
+    first = visits.find_or_create(env.asha, "Dr. Rao", "2026-01-10")
+    second = visits.find_or_create(env.asha, "Dr. Rao", "2026-06-10")
+    find = lambda day, category: visits.find_or_create(env.asha, "Dr. Rao", day, category=category)  # noqa: E731
+    assert find("2026-04-01", "bill") == first and find("2026-12-01", "bill") == second
+    assert find("2026-07-01", "lab_report") == second
+    assert find("2026-10-01", "lab_report") not in (first, second)  # months later: a new check-up
+    assert find("2026-08-01", "prescription") not in (first, second)
+
+
+def test_a_misread_name_is_the_same_doctor_and_a_different_one_is_not(env):  # noqa: F811
+    first = visits.find_or_create(env.asha, "DR. ANUSHA S SHETTY", "2026-09-10")
+    assert visits.find_or_create(env.asha, "Dr. ANUSHA S HETTY", "2026-09-11") == first
+    ramesh = visits.find_or_create(env.asha, "Dr. Ramesh Kumar", "2026-09-10")
+    assert visits.find_or_create(env.asha, "Dr. Rakesh Kumar", "2026-09-10") != ramesh
+
+
+@pytest.mark.parametrize("name, shop", [
+    ("Radha medical", True), ("Apollo Pharmacy", True), ("City Hospital", True), ("SRL Diagnostics", True),
+    ("Dr. Lal PathLabs", False), ("Dr. Medha Rao", False), ("Meera Rao", False), (None, False),
+])
+def test_a_shop_is_not_a_doctor(env, name, shop):  # noqa: F811
+    assert visits.is_business(name) is shop
+    if shop:
+        assert visits.find_or_create(env.asha, name, "2026-09-10") is None
+
+
+def test_a_bill_can_be_typed_into_a_visit(env):  # noqa: F811
+    rx = _send(env, "rx_readable.png")
+    url = f"/api/v1/profiles/{env.asha}/bills"
+    made = env.client.post(url, headers=env.auth, json={
+        "bill_amount": 340, "hospital_name": " Corner Medicals ", "document_date": "2026-09-25", "visit_id": rx["visit_id"]}).json()
+    assert (made["visit_id"], made["bill_amount"], made["hospital_name"], made["files"]) == (rx["visit_id"], 340, "Corner Medicals", [])
+    assert made["checked_at"] and made["status"] == "done"
+    assert env.client.post(url, headers=env.auth, json={"bill_amount": 0}).status_code == 422
+    assert env.client.post(url, headers=env.auth, json={"bill_amount": 5, "document_date": "2999-01-01"}).status_code == 400
+    assert env.client.post(url, headers=env.other_auth, json={"bill_amount": 5}).status_code == 404
+    theirs = visits.find_or_create(env.stranger, "Dr. X", "2026-09-20")
+    assert env.client.post(url, headers=env.auth, json={"bill_amount": 5, "visit_id": theirs}).status_code == 404
+
+
+def test_two_spellings_become_one_doctor(env):  # noqa: F811
+    rx = _send(env, "rx_readable.png")
+    lab = _send(env, "lab_readable.png")
+    _put(env, lab["id"], doctor_name="Dr. Mira Row")
+    url = f"/api/v1/profiles/{env.asha}/doctors"
+    r = env.client.put(url, headers=env.auth, json={"names": ["Dr. Mira Row", "Dr. Meera Rao"], "to": "Dr. Meera Rao"})
+    assert r.json() == {"changed": 1}
+    assert {x["doctor_name"] for x in _all(env)} == {"Dr. Meera Rao"}
+    assert {v["doctor_key"] for v in env.db.tables["visits"]} == {"meera rao"}
+    history = env.client.get(f"/api/v1/profiles/{env.asha}/records/{lab['id']}/history", headers=env.auth).json()
+    assert ("Dr. Mira Row", "Dr. Meera Rao") in [(h["old_value"], h["new_value"]) for h in history]
+    assert env.client.put(url, headers=env.other_auth, json={"names": ["x y"], "to": "Dr. Y"}).status_code == 404
+    assert _get(env, rx["id"])["visit"]["doctor_name"] == "Dr. Meera Rao"

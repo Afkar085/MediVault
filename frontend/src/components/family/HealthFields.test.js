@@ -84,7 +84,7 @@ test('adding a member with no health details sends none, so it works before the 
 
 test('the summary shows allergies first, conditions, and daily medicines under Taking now', async () => {
   await start([ABBA]);
-  fireEvent.click(screen.getByRole('button', { name: 'Summary' }));
+  fireEvent.click(screen.getByRole('button', { name: 'For doctor' }));
   const allergy = await screen.findByRole('region', { name: 'Allergies' });
   expect(within(allergy).getByText('Penicillin')).toBeInTheDocument();
   expect(screen.getByText('Sugar (diabetes)')).toBeInTheDocument();

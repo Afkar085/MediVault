@@ -4,7 +4,7 @@ import API from '../../api';
 import Icon from '../common/Icon';
 import { LedgerRow } from '../common/Ledger';
 import { EmptyState, PageHeader } from '../common/ui';
-import { cur, dedupeMedicines, drN, fmt, groupByVisit } from '../../utils/format';
+import { catIcon, cur, dedupeMedicines, drN, fmt, groupByVisit, looseDrKey, visitSections } from '../../utils/format';
 
 const howTaken = (m) => [m.dosage, m.frequency, m.duration].filter(Boolean).join(' · ');
 
@@ -29,13 +29,21 @@ function InsuranceSwitch({ bill }) {
   );
 }
 
+// What usually comes out of a visit. One that is not here yet is offered in
+// its place, so it is plain what is missing and where it will go.
+const EXPECTED = [
+  ['prescription', 'Add the prescription'],
+  ['lab_report', 'Add a report'],
+  ['bill', 'Add a bill, from the hospital or a medical shop'],
+];
+
 /**
- * One visit, on one page: what it was for, what was prescribed, what it cost,
- * and every document from it in the order it happened. It used to be three
- * tabs, so seeing the bill meant leaving the prescription.
+ * One visit, on one page, under the headings a person would use: the
+ * prescription, the reports, the bills. Whatever is added here stays here,
+ * whatever date or shop is printed on it.
  */
 export default function VisitDetailPage() {
-  const { nav, goBack, records, openRecord, showUpload } = useContext(AppContext);
+  const { nav, navigate, goBack, records, openRecord, showUpload } = useContext(AppContext);
 
   // From live state, so an edit made to a document shows here at once. History
   // entries from before visits had ids carry a doctor and a date instead.
@@ -57,18 +65,25 @@ export default function VisitDetailPage() {
 
   const { visit, records: docs } = entry;
   const diagnosis = docs.find(r => r.diagnosis && r.document_category !== 'lab_report')?.diagnosis || docs.find(r => r.diagnosis)?.diagnosis;
-  const medicines = dedupeMedicines(docs.flatMap(r => r.medicines || []));
+  // The bill lists the same medicines the shop's way; the prescription's say how to take them.
+  const prescribed = docs.filter(r => r.document_category !== 'bill').flatMap(r => r.medicines || []);
+  const medicines = dedupeMedicines(prescribed.length ? prescribed : docs.flatMap(r => r.medicines || []));
   const advice = [...new Set(docs.map(r => r.recommendations).filter(Boolean))];
   const bills = docs.filter(r => r.document_category === 'bill' && r.bill_amount != null);
   const total = bills.reduce((sum, b) => sum + Number(b.bill_amount), 0);
   const hospital = docs.find(r => r.visit?.hospital_name)?.visit.hospital_name
     || docs.find(r => r.hospital_name && r.document_category === 'prescription')?.hospital_name;
+  const sections = visitSections(docs);
+  const missing = EXPECTED.filter(([key]) => !docs.some(r => r.document_category === key));
 
   return (
     <div>
-      <PageHeader title={drN(visit.doctorName)} sub={[fmt(visit.date), hospital].filter(Boolean).join(' · ')} onBack={goBack} />
+      <PageHeader title={drN(visit.doctorName)} sub={[fmt(visit.date), hospital].filter(Boolean).join(' · ')} onBack={goBack}
+        action={(
+          <button className="link-btn" onClick={() => navigate('doctor-detail', { doctorKey: looseDrKey(visit.doctorName), doctorName: visit.doctorName, hospital: hospital || '' })}>All visits</button>
+        )} />
 
-      {(diagnosis || medicines.length > 0 || advice.length > 0 || bills.length > 0) && (
+      {(diagnosis || medicines.length > 0 || advice.length > 0) && (
         <div className="card visit-summary">
           {diagnosis && <div className="vs-block"><h2 className="eyebrow">What it was for</h2><div className="vs-diag">{diagnosis}</div></div>}
           {medicines.length > 0 && (
@@ -85,21 +100,34 @@ export default function VisitDetailPage() {
             </div>
           )}
           {advice.length > 0 && <div className="vs-block"><h2 className="eyebrow">Advice</h2>{advice.map((a, i) => <p key={i} className="vs-text">{a}</p>)}</div>}
-          {bills.length > 0 && <div className="visit-total"><span>Spent on this visit</span><b>{cur(total)}</b></div>}
         </div>
       )}
 
-      <h2 className="eyebrow eyebrow-section">Documents</h2>
-      <ul className="rec-group">
-        {docs.map(r => [
-          <LedgerRow key={r.id} r={r} onOpen={openRecord} />,
-          r.document_category === 'bill' && r.bill_amount != null && <InsuranceSwitch key={r.id + '-claim'} bill={r} />,
-        ])}
-      </ul>
+      {sections.map(s => (
+        <section key={s.key} className="visit-section" aria-labelledby={'vs-' + s.key}>
+          <div className="visit-section-head">
+            <h2 id={'vs-' + s.key}>{s.title}</h2>
+            {s.key === 'bill' && bills.length > 0 && <span className="visit-total">Spent <b>{cur(total)}</b></span>}
+            <button className="link-btn" onClick={() => showUpload('auto', visit)} aria-label={'Add another to ' + s.title.toLowerCase()}><Icon name="add" size={18} />Add</button>
+          </div>
+          <ul className="rec-group">
+            {s.records.map(r => [
+              <LedgerRow key={r.id} r={r} onOpen={openRecord} inVisit />,
+              r.document_category === 'bill' && r.bill_amount != null && <InsuranceSwitch key={r.id + '-claim'} bill={r} />,
+            ])}
+          </ul>
+        </section>
+      ))}
 
-      <button className="btn btn-primary btn-block visit-add" onClick={() => showUpload('auto', visit)}>
-        <Icon name="add" size={18} /> Add to this visit
-      </button>
+      {missing.length > 0 && (
+        <div className="visit-missing">
+          {missing.map(([key, text]) => (
+            <button key={key} className="dashed-btn" onClick={() => showUpload(key === 'bill' ? 'bill' : 'auto', visit)}>
+              <Icon name={catIcon(key)} size={20} /> {text}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

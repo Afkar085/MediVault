@@ -2,9 +2,9 @@ import { useContext } from 'react';
 import { AppContext } from '../../App';
 import Icon from '../common/Icon';
 
-const TOP_PAGES = ['home', 'search', 'summary', 'profile'];
+const TOP_PAGES = ['home', 'journey', 'summary', 'profile'];
 // Screens reached from Home keep Home lit, so the bar always says where you are.
-const SECTION = { doctors: 'home', 'doctor-detail': 'home', 'visit-detail': 'home', journey: 'home', review: 'home', records: 'home', labs: 'home', family: 'profile' };
+const SECTION = { search: 'home', doctors: 'home', 'doctor-detail': 'journey', 'visit-detail': 'journey', review: 'home', records: 'home', labs: 'home', family: 'profile' };
 
 function Tab({ id, label, icon, page, navigate }) {
   const on = page === id;
@@ -23,11 +23,11 @@ export default function BottomNav() {
     <nav className="tabbar" aria-label="Main">
       <div className="tabbar-inner">
         <Tab id="home" label="Home" icon="home" page={page} navigate={navigate} />
-        <Tab id="search" label="Search" icon="search" page={page} navigate={navigate} />
+        <Tab id="journey" label="Visits" icon="calendar_month" page={page} navigate={navigate} />
         <button className="tab-add" onClick={() => showUpload()} aria-label="Add a document">
           <Icon name="add" size={28} />
         </button>
-        <Tab id="summary" label="Summary" icon="assignment" page={page} navigate={navigate} />
+        <Tab id="summary" label="For doctor" icon="assignment" page={page} navigate={navigate} />
         <Tab id="profile" label="Profile" icon="person" page={page} navigate={navigate} />
       </div>
     </nav>

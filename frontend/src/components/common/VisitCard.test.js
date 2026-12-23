@@ -48,9 +48,10 @@ test('a prescription and its bill sit in one card on Home', async () => {
   serve(() => [RX, BILL, LOOSE]);
   render(<App />);
   const card = (await screen.findByRole('button', { name: /^visit to dr\. leela menon/i })).closest('li');
-  expect(within(card).getByText(/migraine · 2 medicines/i)).toBeInTheDocument();
-  expect(within(card).getByRole('button', { name: /^prescription, dr\. leela menon/i })).toBeInTheDocument();
-  expect(within(card).getByRole('button', { name: /^bill, radha medicals/i })).toHaveTextContent('Bill ₹1,300');
+  expect(within(card).getByText(/14 Nov 2026 · migraine/i)).toBeInTheDocument();
+  // In words, with what is in it. It used to be a chip saying "Rx 1".
+  expect(within(card).getByRole('button', { name: /^prescription, dr\. leela menon/i })).toHaveTextContent('PrescriptionNaproxen, Domperidone');
+  expect(within(card).getByRole('button', { name: /^bill, radha medicals/i })).toHaveTextContent('BillRadha Medicals₹1,300');
   // The loose bill is not pulled into anybody's visit.
   expect(within(card).queryByText(/27,076/)).toBeNull();
   expect(screen.getByRole('button', { name: /^bill, city hospital/i })).toBeInTheDocument();

@@ -29,7 +29,7 @@ const searchCalls = () => API.get.mock.calls.filter(([url]) => url === '/search'
 async function openSearch() {
   render(<App />);
   await act(async () => { await Promise.resolve(); });
-  fireEvent.click(screen.getByRole('button', { name: /^Search$/ }));
+  fireEvent.click(screen.getAllByRole('button', { name: /^search the records$/i })[0]);
   // The search screen is code-split; its field appears a tick after the tap.
   return screen.findByRole('textbox', { name: /search medical records/i });
 }

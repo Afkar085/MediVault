@@ -7,18 +7,18 @@ import { EmptyState } from '../common/ui';
 import { LedgerRow } from '../common/Ledger';
 import AskPanel from '../ask/AskPanel';
 
-const BASE_FILTERS = ['All', 'Prescriptions', 'Lab Reports', 'Bills', 'Medicines'];
+const BASE_FILTERS = ['All', 'Prescriptions', 'Reports', 'Bills', 'Medicines'];
 const ATTENTION = 'Needs attention';
 
 const FILTER_CATEGORY = {
   'Prescriptions': 'prescription',
-  'Lab Reports': 'lab_report',
+  'Reports': 'lab_report',
   'Bills': 'bill',
 };
 
 const EMPTY_MSGS = {
   'Prescriptions': { icon: 'description', title: 'No prescriptions yet', sub: 'Upload a prescription to see it here.' },
-  'Lab Reports': { icon: 'science', title: 'No lab reports yet', sub: 'Upload lab reports to see them here.' },
+  'Reports': { icon: 'science', title: 'No reports yet', sub: 'Upload blood tests and scans to see them here.' },
   'Bills': { icon: 'receipt_long', title: 'No bills yet', sub: 'Upload bills to see them here.' },
   'Medicines': { icon: 'medication', title: 'No medicines yet', sub: 'Medicines are read from prescriptions automatically.' },
   [ATTENTION]: { icon: 'task_alt', title: 'Nothing needs attention', sub: 'Every document has been read.' },

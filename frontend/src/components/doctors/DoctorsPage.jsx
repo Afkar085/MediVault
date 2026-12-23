@@ -1,20 +1,9 @@
 import { useContext, useState } from 'react';
 import { AppContext } from '../../App';
-import { drN, drInitial, fmt, fmtRel, getRecordDate, doctorHospital } from '../../utils/format';
+import { groupByVisit, drN, drInitial, fmt, fmtRel, getRecordDate, doctorHospital } from '../../utils/format';
 import Icon from '../common/Icon';
 import { PageHeader, EmptyState } from '../common/ui';
 import { clickable } from '../../utils/interaction';
-
-const CAT_LABEL = { prescription: 'Rx', lab_report: 'Lab', bill: 'Bill' };
-
-function composition(visits) {
-  const counts = {};
-  visits.forEach(v => {
-    const c = v.document_category;
-    if (CAT_LABEL[c]) counts[c] = (counts[c] || 0) + 1;
-  });
-  return Object.entries(counts);
-}
 
 export default function DoctorsPage() {
   const { docGroups, docNameMap, sortedDocs, navigate, goBack } = useContext(AppContext);
@@ -67,20 +56,17 @@ export default function DoctorsPage() {
             const hospital = doctorHospital(visits);
             const displayName = docNameMap[key] || key;
             const unassigned = key === 'unassigned';
-            const lastDate = last ? (fmt(getRecordDate(last)) || fmtRel(last.created_at)) : '';
-            const comp = composition(visits);
+            const theirs = groupByVisit(visits).filter(e => e.kind === 'visit');
+            const seen = theirs.length;
+            const lastDate = theirs[0] ? fmt(theirs[0].date) : last ? (fmt(getRecordDate(last)) || fmtRel(last.created_at)) : '';
 
             return (
               <div key={key} className="list-row" {...clickable(() => openDoctor(key), unassigned ? 'Records with no doctor' : 'Visits with ' + drN(displayName))}>
                 <div className={'avatar' + (unassigned ? ' avatar-muted' : '')}>{unassigned ? <Icon name="help" size={18} /> : drInitial(displayName)}</div>
                 <div className="list-row-body">
-                  <div className="list-row-title">{unassigned ? 'No doctor recorded' : drN(displayName)}</div>
+                  <div className="list-row-title">{unassigned ? 'No doctor on these' : drN(displayName)}</div>
                   <div className="list-row-sub">{[specialty, hospital].filter(Boolean).join(' · ') || (lastDate && 'Last ' + lastDate)}</div>
-                  {comp.length > 0 && (
-                    <div className="badges">
-                      {comp.map(([cat, n]) => <span key={cat} className={'badge cat-' + cat}>{CAT_LABEL[cat]} {n}</span>)}
-                    </div>
-                  )}
+                  <div className="list-row-extra">{[seen && seen + (seen === 1 ? ' visit' : ' visits'), visits.length + (visits.length === 1 ? ' document' : ' documents')].filter(Boolean).join(' · ')}</div>
                 </div>
                 <div className="list-row-meta">{lastDate}</div>
                 <Icon name="chevron_right" size={20} style={{ color: 'var(--ink-4)' }} />

@@ -106,13 +106,13 @@ test('possible duplicates are compared, and keeping both only hides the hint', a
 
 test('the summary line never shows "null" when no record has a date', async () => {
   await load([rec('a', { document_date: null }), rec('b', { document_date: null })]);
-  const summary = await screen.findByText((_, el) => el.tagName === 'P' && el.textContent.trim().startsWith('2 records'));
-  expect(summary.textContent.trim()).toBe('2 records');
+  const summary = await screen.findByText((_, el) => el.tagName === 'P' && el.textContent.trim().startsWith('2 documents'));
+  expect(summary.textContent.trim()).toBe('2 documents');
   expect(document.body.textContent).not.toMatch(/null|undefined|NaN/);
 });
 
 test('a lab report without a doctor is not flagged as missing details', async () => {
   await load([rec('lab', { document_category: 'lab_report', doctor_name: null, hospital_name: null })]);
-  await screen.findByText(/1 record/);
+  await screen.findByText(/^1 document/);
   expect(screen.queryByText(/missing details/i)).not.toBeInTheDocument();
 });
