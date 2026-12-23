@@ -115,6 +115,10 @@ def seed():
 
     def add(profile_id, owner, status, fields, meds=(), file_bytes=None, ocr=None):
         path = None
+        if fields.get("doctor_name") and status == "done":
+            from app.services import visits
+            fields["visit_id"] = visits.find_or_create(
+                profile_id, fields["doctor_name"], fields.get("document_date"), fields.get("hospital_name"))
         if file_bytes is not None:
             path = f"{owner}/{profile_id}/seed-{len(DB.storage_objects)}.png"
             DB.storage.from_("medical-records").upload(path, file_bytes, {"content-type": "image/png"})

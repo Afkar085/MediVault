@@ -168,7 +168,7 @@ export default function SearchPage() {
             maxLength={200}
             type="text"
             inputMode="search"
-            placeholder="Doctor, medicine, diagnosis, hospital, year…"
+            placeholder="Doctor, medicine, hospital"
             value={q}
             onChange={e => setQ(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && e.target.blur()}

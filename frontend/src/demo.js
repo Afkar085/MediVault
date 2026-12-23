@@ -59,6 +59,9 @@ const lab = (name, text, unit, low, high) => ({ name, text, unit, low, high, val
 const med = (id, name, dosage, frequency, duration) => ({ id, name, dosage, frequency, duration });
 
 const build = () => {
+  // The pharmacy bill is from the day after and names no doctor, and is still
+  // filed with the visit it was for.
+  const migraine = { id: 'demo-visit-1', doctor_name: 'Dr. Leela Menon', visit_date: daysAgo(2), hospital_name: 'City Hospital' };
   const profiles = [
     { id: 'demo-asha', name: 'Asha', relationship: 'Self' },
     { id: 'demo-ravi', name: 'Ravi', relationship: 'Son' },
@@ -66,12 +69,13 @@ const build = () => {
   ];
   const records = [
     record('d1', 'demo-asha', 2, {
+      visit: migraine,
       doctor_name: 'Dr. Leela Menon', hospital_name: 'City Hospital', specialty: 'Neurology',
       diagnosis: 'Migraine', recommendations: 'Rest in a dark room. Come back if it lasts more than three days.',
       medicines: [med('d1m1', 'Naproxen 250 mg', '1 tablet', 'When needed', '5 days'), med('d1m2', 'Domperidone 10 mg', '1 tablet', 'Before food', '5 days')],
     }),
-    record('d2', 'demo-asha', 2, {
-      document_category: 'bill', document_type: 'Bill', doctor_name: 'Dr. Leela Menon',
+    record('d2', 'demo-asha', 1, {
+      visit: migraine, document_category: 'bill', document_type: 'Bill',
       bill_title: 'Radha Medicals', bill_category: 'pharmacy', bill_amount: 1300, hospital_name: 'Radha Medicals',
     }),
     record('d3', 'demo-asha', 13, {

@@ -1,16 +1,12 @@
-// Material Symbols render via ligature: the icon name is real text content, so
-// without aria-hidden a screen reader announces controls as "stethoscope 2
-// Doctors". Icons here are always decorative, the control carries its own
-// label, so they are hidden from assistive technology.
+import { FILLED, PATHS } from './iconPaths';
+
+// Icons are always decorative here: the control carries its own label, so they
+// are hidden from assistive technology.
 export default function Icon({ name, size = 20, style, fill = false }) {
   return (
-    <span
-      className={'material-symbols-outlined' + (fill ? ' is-filled' : '')}
-      aria-hidden="true"
-      translate="no"
-      style={{ fontSize: size, ...style }}
-    >
-      {name}
-    </span>
+    <svg className="icon" aria-hidden="true" focusable="false" viewBox="0 -960 960 960"
+      width={size} height={size} fill="currentColor" style={style}>
+      <path d={(fill && FILLED[name]) || PATHS[name]} />
+    </svg>
   );
 }

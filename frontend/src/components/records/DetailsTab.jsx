@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import Icon from '../common/Icon';
 import { fmt, dateVal, cur, todayISO } from '../../utils/format';
 
 // The two faces of the Details tab. Split out of RecordModal so the shell shows
@@ -21,9 +22,18 @@ const plausibleDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= '1900-01-01';
  */
 function QuickDate({ record, onCommit }) {
   const [value, setValue] = useState(dateVal(record.document_date));
+  // Reading, it is text like everything else; tapping it makes it a field.
+  const [editing, setEditing] = useState(!record.document_date);
   const commit = () => {
     if (value !== dateVal(record.document_date) && plausibleDate(value)) onCommit(value);
   };
+  if (!editing) {
+    return (
+      <button type="button" className="quick-date" onClick={() => setEditing(true)} aria-label={'Date on the document, ' + fmt(record.document_date) + '. Change'}>
+        {fmt(record.document_date)}<Icon name="edit" size={16} />
+      </button>
+    );
+  }
   return (
     <input
       type="date"
@@ -32,7 +42,8 @@ function QuickDate({ record, onCommit }) {
       value={value}
       max={todayISO()}
       onChange={e => setValue(e.target.value)}
-      onBlur={commit}
+      autoFocus={Boolean(record.document_date)}
+      onBlur={() => { commit(); if (record.document_date) setEditing(false); }}
       onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }}
     />
   );

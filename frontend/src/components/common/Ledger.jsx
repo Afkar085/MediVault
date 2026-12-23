@@ -64,7 +64,7 @@ export function LedgerRow({ r, onOpen, note, owner }) {
 }
 
 const monthKey = r => (getRecordDate(r) || '').slice(0, 7) || 'undated';
-const monthLabel = key => key === 'undated' ? 'No date'
+export const monthLabel = key => key === 'undated' ? 'No date'
   : parseDate(key + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 
 /** Records newest first, optionally under month headings, paged. */

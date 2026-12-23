@@ -32,6 +32,18 @@ CREATE TABLE profiles (
     created_at    TIMESTAMP    NOT NULL DEFAULT now()
 );
 
+-- Migration 013. A document points at the visit it came from.
+CREATE TABLE visits (
+    id            UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
+    profile_id    UUID         NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    doctor_name   VARCHAR(200) NOT NULL,
+    doctor_key    VARCHAR(200) NOT NULL,
+    visit_date    DATE         NOT NULL,
+    hospital_name VARCHAR(200),
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    UNIQUE (profile_id, doctor_key, visit_date)
+);
+
 CREATE TABLE records (
     id                  UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
     profile_id          UUID         NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -58,6 +70,7 @@ CREATE TABLE records (
     bill_category       VARCHAR(100) NULL,
     bill_number         VARCHAR(100) NULL,
     lab_results         JSONB        NULL,  -- migration 012
+    visit_id            UUID         NULL REFERENCES visits(id) ON DELETE SET NULL,
     created_at          TIMESTAMP    NOT NULL DEFAULT now(),
     updated_at          TIMESTAMP    NOT NULL DEFAULT now()
 );

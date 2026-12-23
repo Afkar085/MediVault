@@ -40,6 +40,16 @@ jobs:
           echo
           echo "Server and database are awake."
 
+  reader:
+    # Weekly: do the models that read documents still exist? Groq retires them
+    # with a few weeks' notice. The app finds a replacement by itself; a failure
+    # here emails you so you can choose one properly.
+    if: github.event.schedule == '17 3 * * 1' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the reading models are still offered
+        run: curl -fsS --max-time 60 --retry 3 --retry-delay 20 --retry-all-errors https://medi-vault-evyu.vercel.app/health/reader
+
   renew:
     # Only on the weekly tick, or when run by hand.
     if: github.event.schedule == '17 3 * * 1' || github.event_name == 'workflow_dispatch'

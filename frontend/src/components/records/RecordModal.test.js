@@ -180,11 +180,18 @@ test('a failed record cannot be edited', async () => {
   expect(within(modal()).queryByRole('button', { name: /edit details/i })).not.toBeInTheDocument();
 });
 
+// Read as text; a tap makes it a field.
+function dateField() {
+  expect(modal().querySelector('input[type=date]')).toBeNull();
+  fireEvent.click(within(modal()).getByRole('button', { name: /date on the document/i }));
+  return modal().querySelector('input[type=date]');
+}
+
 test('changing the date from the details view saves once the field is left', async () => {
   API.put.mockResolvedValue({ data: { ...PRESCRIPTION, document_date: '2026-07-01' } });
   await openRecord(PRESCRIPTION);
 
-  const dateInput = modal().querySelector('input[type=date]');
+  const dateInput = dateField();
   fireEvent.change(dateInput, { target: { value: '2026-07-01' } });
   expect(API.put).not.toHaveBeenCalled();  // not on every keystroke of the year
   fireEvent.blur(dateInput);
@@ -220,7 +227,7 @@ test('a record belonging to another member is edited against its own profile', a
   API.put.mockResolvedValue({ data: PRESCRIPTION });
   await openRecord({ ...PRESCRIPTION, profile_id: 'p-dad' });
 
-  const dateInput = modal().querySelector('input[type=date]');
+  const dateInput = dateField();
   fireEvent.change(dateInput, { target: { value: '2026-07-01' } });
   fireEvent.blur(dateInput);
 
@@ -317,7 +324,7 @@ test('a failed delete explains itself and lets you try again', async () => {
 test('typing a year digit by digit does not save a date for each digit', async () => {
   API.put.mockResolvedValue({ data: PRESCRIPTION });
   await openRecord(PRESCRIPTION);
-  const dateInput = modal().querySelector('input[type=date]');
+  const dateInput = dateField();
   for (const value of ['0002-06-14', '0020-06-14', '0202-06-14', '2026-06-15']) {
     fireEvent.change(dateInput, { target: { value } });
   }

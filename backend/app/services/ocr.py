@@ -27,6 +27,7 @@ from groq import Groq
 
 from app.config import settings
 from app.logger import logger
+from app.services.model_finder import replacements
 
 
 class OcrUnavailable(RuntimeError):
@@ -38,7 +39,7 @@ class OcrUnavailable(RuntimeError):
 # happens every upload fails with a document that is perfectly readable. The
 # working one is remembered for the life of the process, so the cost of a
 # retirement is one failed call rather than one per page forever.
-FALLBACK_VISION_MODELS = ("qwen/qwen3.8-27b", "meta-llama/llama-4-scout-17b-16e-instruct")
+FALLBACK_VISION_MODELS = ("qwen/qwen3.8-27b",)
 
 # A vision call on a large scan is slow but not unbounded. Without a timeout a
 # stalled request holds the background worker open indefinitely.
@@ -54,6 +55,7 @@ _PROMPT = (
 # worth waiting out: the alternative is telling someone their prescription is
 # unreadable because the service was busy for two seconds.
 MAX_ATTEMPTS = 3
+MAX_REPLACEMENTS = 6
 BACKOFF_SECONDS = (1.5, 4.0)
 
 _model_lock = threading.Lock()
@@ -71,9 +73,8 @@ def _preferred_models() -> list:
     with _model_lock:
         known = _working_model
     models = vision_models()
-    if known and known in models:
-        models.remove(known)
-        return [known, *models]
+    if known:  # may be one we found ourselves, not on the list
+        return [known, *(m for m in models if m != known)]
     return models
 
 
@@ -224,45 +225,60 @@ def _extract_from_image(image_bytes: bytes) -> str:
         logger.info("Image prepared for reading: %d -> %d bytes", len(image_bytes), len(prepared))
     data_url = f"data:{_image_mime(prepared)};base64,{base64.b64encode(prepared).decode('utf-8')}"
 
-    last_error = None
+    tried, last_error, all_missing = [], None, True
     for model in _preferred_models():
-        for attempt in range(1, MAX_ATTEMPTS + 1):
-            started = time.monotonic()
-            try:
-                text = _vision_call(model, data_url)
-            except Exception as e:
-                last_error = e
-                took = time.monotonic() - started
-                if _is_missing_model(e):
-                    logger.warning(
-                        "Vision model %s is unavailable (%.2fs): %s", model, took, str(e)[:200]
-                    )
-                    break  # a different model is the only thing that can help
-                if attempt < MAX_ATTEMPTS and _is_retryable(e):
-                    delay = BACKOFF_SECONDS[min(attempt - 1, len(BACKOFF_SECONDS) - 1)]
-                    delay += random.uniform(0, 0.5)  # spread out concurrent pages
-                    logger.info(
-                        "Vision call failed (%s, attempt %d/%d, %.2fs); retrying in %.1fs",
-                        type(e).__name__, attempt, MAX_ATTEMPTS, took, delay,
-                    )
-                    time.sleep(delay)
-                    continue
-                logger.warning(
-                    "Vision call failed on %s after %d attempt(s), %.2fs: %s",
-                    model, attempt, took, str(e)[:200],
-                )
-                break
-            else:
-                _remember_model(model)
-                logger.info("Vision call on %s took %.2fs", model, time.monotonic() - started)
-                if not text:
-                    logger.info("Vision model found no text in the image")
+        tried.append(model)
+        text, last_error, missing = _read_with(model, data_url)
+        if text is not None:
+            return text
+        all_missing = all_missing and missing
+
+    if all_missing:
+        # Every model we know of has been retired. Whatever Groq offers now is
+        # tried once each; one that cannot see images refuses at once.
+        for model in replacements(client, tried, settings.GROQ_VISION_MODEL)[:MAX_REPLACEMENTS]:
+            tried.append(model)
+            text, error, _missing = _read_with(model, data_url)
+            if text:  # an empty answer from an unproven model proves nothing
+                logger.error("Reading with %s: the configured models are retired. Set GROQ_VISION_MODEL to it.", model)
                 return text
+            last_error = error or last_error
 
     raise OcrUnavailable(
-        f"no vision model could read the image (tried {', '.join(_preferred_models())}): "
+        f"no vision model could read the image (tried {', '.join(tried)}): "
         f"{type(last_error).__name__ if last_error else 'unknown'}"
     )
+
+
+def _read_with(model: str, data_url: str) -> tuple:
+    """(text, error, whether the model is gone). text is None on failure."""
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        started = time.monotonic()
+        try:
+            text = _vision_call(model, data_url)
+        except Exception as e:
+            took = time.monotonic() - started
+            if _is_missing_model(e):
+                logger.warning("Vision model %s is unavailable (%.2fs): %s", model, took, str(e)[:200])
+                return None, e, True  # a different model is the only thing that can help
+            if attempt < MAX_ATTEMPTS and _is_retryable(e):
+                delay = BACKOFF_SECONDS[min(attempt - 1, len(BACKOFF_SECONDS) - 1)]
+                delay += random.uniform(0, 0.5)  # spread out concurrent pages
+                logger.info(
+                    "Vision call failed (%s, attempt %d/%d, %.2fs); retrying in %.1fs",
+                    type(e).__name__, attempt, MAX_ATTEMPTS, took, delay,
+                )
+                time.sleep(delay)
+                continue
+            logger.warning("Vision call failed on %s after %d attempt(s), %.2fs: %s", model, attempt, took, str(e)[:200])
+            return None, e, False
+        if text:
+            _remember_model(model)
+        logger.info("Vision call on %s took %.2fs", model, time.monotonic() - started)
+        if not text:
+            logger.info("Vision model found no text in the image")
+        return text, None, False
+    return None, None, False  # pragma: no cover
 
 
 def _extract_from_pdf(pdf_bytes: bytes) -> str:

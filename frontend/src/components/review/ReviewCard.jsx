@@ -5,6 +5,7 @@ import Modal from '../common/Modal';
 import Gallery from '../common/Gallery';
 import Icon from '../common/Icon';
 import { typeName } from '../common/Ledger';
+import VisitPicker from '../visits/VisitPicker';
 import LabResults, { labPayload } from '../labs/LabResults';
 import { dateVal, drN, fmt, getRecordFiles, thumbUrl } from '../../utils/format';
 
@@ -235,7 +236,10 @@ export default function ReviewCard({ record, onClose }) {
             )}
           </div>
 
-          {FIELDS.concat(isBill ? [['bill_amount', 'Amount']] : []).map(([key, label]) => (
+          {FIELDS
+            // A bill has no doctor or diagnosis to add unless one was read off it.
+            .filter(([key]) => !isBill || startFields[key] || form[key] || !['doctor_name', 'diagnosis'].includes(key))
+            .concat(isBill ? [['bill_amount', 'Amount']] : []).map(([key, label]) => (
             <div key={key} className="rv-row">
               <span className="rv-lbl">{label}</span>
               {editing === key ? (
@@ -258,6 +262,8 @@ export default function ReviewCard({ record, onClose }) {
             </div>
           ))}
         </section>
+
+        <VisitPicker record={record} />
 
         {form.document_category === 'lab_report' && 'lab_results' in record && (
           <section className="rv-group" aria-label="Results">

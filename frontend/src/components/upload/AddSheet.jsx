@@ -68,8 +68,11 @@ export default function AddSheet({
       files,
       details: {
         document_category: typeHint,
-        document_date: chosen ? chosen.date : '',
-        doctor_name: chosen ? chosen.doctorName : '',
+        // The document keeps its own date and doctor; it only joins the visit.
+        ...(chosen?.visitId ? { visit_id: chosen.visitId } : {
+          document_date: chosen ? chosen.date : '',
+          doctor_name: chosen ? chosen.doctorName : '',
+        }),
       },
       visit: chosen,
       onProgress: (e) => { if (e.total) setProgress(Math.round((e.loaded / e.total) * 100)); },
