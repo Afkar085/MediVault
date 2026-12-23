@@ -14,7 +14,7 @@ from app.services.storage import signed_urls, signed_urls_if_present
 BASE_RECORD_COLUMNS = (
     "id, profile_id, document_type, status, file_path, doctor_name, "
     "hospital_name, document_date, specialty, diagnosis, recommendations, "
-    "document_category, bill_amount, insurance_claimed, visit_group, "
+    "document_category, bill_amount, insurance_claimed, "
     "created_at, updated_at"
 )
 BILL_DETAIL_COLUMNS = "bill_title, bill_category, bill_number"

@@ -105,7 +105,12 @@ const renewSession = () => {
       // Only a definite "no" from the server ends the session. A timeout or a
       // dropped connection means we do not know, and signing someone out
       // because their train went into a tunnel is the bug, not the fix.
-      if (e.response) endSession();
+      // Nor is the server being in trouble (5xx) or busy (429) a "no".
+      if (e.response?.status === 401) {
+        // Another tab may have renewed first: then its session is ours too.
+        if (getRefreshToken() !== refreshToken && getAccessToken()) return getAccessToken();
+        endSession();
+      }
       throw e;
     })
     .finally(() => { renewal = null; });

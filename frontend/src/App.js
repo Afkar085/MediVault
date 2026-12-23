@@ -13,6 +13,7 @@ import TopBar from './components/layout/TopBar';
 import BottomNav from './components/layout/BottomNav';
 import Dashboard from './components/dashboard/Dashboard';
 import Toast from './components/common/Toast';
+import { CannotLoad, LoadingPage } from './components/common/ui';
 
 // Everything past the dashboard is loaded on demand, so the first screen does
 // not wait on code for screens nobody has opened yet. Each chunk is then
@@ -229,6 +230,7 @@ function MainApp({ onLogout }) {
   // Straight on to the next one, without a trip back to Home in between.
   const reviewNext = useCallback((record) => {
     setReviewRec(record);
+    setToast(null);  // an earlier "couldn't save" is about the last one
     const { page, ...params } = navRef.current;
     window.history.replaceState({ kind: 'review', recordId: record.id, page, params }, '');
   }, []);
@@ -292,7 +294,8 @@ function MainApp({ onLogout }) {
     // The very first load may already be on its way (see the effect below).
     const early = earlyRef.current;
     earlyRef.current = null;
-    return (early && early.pid === pid ? early.request : API.get('/profiles/' + pid + '/records'))
+    const ask = () => API.get('/profiles/' + pid + '/records');
+    return (early && early.pid === pid ? early.request.catch(ask) : ask())
       .then(r => {
         const sorted = [...r.data].sort((a, b) => timeOf(b.created_at) - timeOf(a.created_at));
         // Cached whichever member is selected now, so switching back to one
@@ -334,8 +337,23 @@ function MainApp({ onLogout }) {
 
   useEffect(() => { if (!isDemo()) resumeReading(); }, []);
 
-  // The backend sleeps when idle on a free tier and takes up to a minute to
-  // wake. Say that, instead of letting it look like the app is broken.
+  const loadMembers = useCallback(() => {
+    setLoading(true);
+    return API.get('/profiles')
+      .then(r => {
+        setWaking(false);
+        setLoadError(false);
+        setProfiles(r.data);
+        if (r.data.length > 0) {
+          const saved = savedMember();
+          setSel(r.data.find(p => p.id === saved) || r.data[0]);
+        } else setLoading(false);
+      })
+      .catch(() => { setLoadError(true); setLoading(false); });
+  }, []);
+
+  // The first answer after a quiet spell can be slow. Say so, instead of
+  // letting it look like the app is broken.
   useEffect(() => {
     setServerWakingHandler(() => setWaking(true));
     setServerAwakeHandler(() => setWaking(false));
@@ -353,16 +371,8 @@ function MainApp({ onLogout }) {
       request.catch(() => {});  // handled where it is used, if it is used
       earlyRef.current = { pid: saved, request };
     }
-    API.get('/profiles')
-      .then(r => {
-        setWaking(false);
-        setProfiles(r.data);
-        if (r.data.length > 0) {
-          setSel(r.data.find(p => p.id === saved) || r.data[0]);
-        } else setLoading(false);
-      })
-      .catch(() => { setLoadError(true); showToast('Could not load your family members', 'error'); setLoading(false); });
-  }, [showToast]);
+    loadMembers();
+  }, [loadMembers]);
 
   useEffect(() => {
     if (!sel) {
@@ -597,7 +607,14 @@ function MainApp({ onLogout }) {
   // background, or a save, shows up in the open view without reopening it.
   const liveRec = selRec ? (records.find(r => r.id === selRec.id) || selRec) : null;
 
-  const refreshRecords = useCallback(() => (sel ? loadRecs(sel.id) : undefined), [sel, loadRecs]);
+  const refreshRecords = useCallback(() => (sel ? loadRecs(sel.id) : loadMembers()), [sel, loadRecs, loadMembers]);
+
+  // Back online: carry on without being asked.
+  useEffect(() => {
+    if (!loadError) return undefined;
+    window.addEventListener('online', refreshRecords);
+    return () => window.removeEventListener('online', refreshRecords);
+  }, [loadError, refreshRecords]);
 
   // Every screen reads this through context, so a new object on every render
   // re-rendered the whole app whenever anything at all changed: typing in the
@@ -646,6 +663,13 @@ function MainApp({ onLogout }) {
   usePrefetchedScreens();
 
   const renderPage = () => {
+    // No screen may say "nothing here yet" before that is known. To someone with
+    // years of records it reads as everything being gone. Signing out must
+    // always be possible, so Profile is left alone once there is someone to show.
+    if (!sel || nav.page !== 'profile') {
+      if (loading) return <LoadingPage />;
+      if (loadError && !records.length) return <CannotLoad onRetry={refreshRecords} />;
+    }
     switch (nav.page) {
       case 'home': return <Dashboard />;
       case 'search': return <SearchPage key={sel?.id} />;
@@ -674,7 +698,7 @@ function MainApp({ onLogout }) {
         {waking && (
           <div className="waking-banner" role="status">
             <span className="spinner spinner-sm" />
-            Waking the server up. The first visit after a quiet spell can take a minute.
+            Still connecting. This is slower than usual.
           </div>
         )}
         <main className="page" id="main" tabIndex={-1}>

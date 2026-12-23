@@ -4,8 +4,8 @@ import {
   fmt, fmtRel, drN, drInitial, doctorHospital, isPending, isFailed, failedOnService, isUnchecked, reviewReasons,
   uniqueMedicines, getRecordFiles, possibleDuplicates, thumbUrl, groupByVisit } from '../../utils/format';
 import Icon from '../common/Icon';
-import { LedgerRow, typeName } from '../common/Ledger';
-import VisitCard from '../common/VisitCard';
+import { typeName } from '../common/Ledger';
+import VisitCard, { LooseDocument } from '../common/VisitCard';
 import { EmptyState } from '../common/ui';
 import { clickable } from '../../utils/interaction';
 
@@ -158,35 +158,16 @@ function Doctors({ docGroups, docNameMap, sortedDocs, navigate }) {
 
 export default function Dashboard() {
   const {
-    sel, records, loading, loadError, docGroups, docNameMap, sortedDocs, dismissedDupes,
-    navigate, openRecord, openReview, refreshRecords, retryRecord, showUpload, justFiled, dismissFiled,
+    sel, records, docGroups, docNameMap, sortedDocs, dismissedDupes,
+    navigate, openRecord, openReview, retryRecord, showUpload, justFiled, dismissFiled,
   } = useContext(AppContext);
   const filed = justFiled ? records.find(r => r.id === justFiled && r.status === 'done') : null;
-
-  if (loading) {
-    return (
-      <div className="page-loading" aria-busy="true" aria-label="Loading records">
-        <div className="skeleton" style={{ width: '55%', height: 28 }} />
-        <div className="skeleton-grid">{Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton" style={{ height: 92 }} />)}</div>
-        {Array.from({ length: 3 }, (_, i) => <div key={i} className="skeleton" style={{ height: 56, marginTop: 12 }} />)}
-      </div>
-    );
-  }
 
   if (!sel) {
     return (
       <EmptyState icon="group" title="Add a family member"
         action={<button className="btn btn-primary" onClick={() => navigate('profile', { add: true })}>Add member</button>}>
         Each person gets their own records.
-      </EmptyState>
-    );
-  }
-
-  if (loadError) {
-    return (
-      <EmptyState icon="cloud_off" title="Couldn't load these records"
-        action={<button className="btn btn-primary" onClick={refreshRecords}>Try again</button>}>
-        Check your connection. Nothing was lost.
       </EmptyState>
     );
   }
@@ -247,7 +228,7 @@ export default function Dashboard() {
               {groupByVisit(saved).slice(0, 3).map(e => (e.kind === 'visit'
                 ? <VisitCard key={e.id} entry={e} onOpen={openRecord} onAdd={(v) => showUpload('auto', v)}
                     onOpenVisit={(en) => navigate('visit-detail', { visitId: en.id })} />
-                : <li key={e.id} className="loose-doc"><ul><LedgerRow r={e.record} onOpen={openRecord} /></ul></li>))}
+                : <LooseDocument key={e.id} r={e.record} onOpen={openRecord} />))}
             </ul>
           </section>
 

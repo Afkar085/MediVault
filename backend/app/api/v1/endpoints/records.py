@@ -5,7 +5,7 @@ from app.core.dependencies import get_current_user
 from app.database import supabase
 from app.services import summary_cache, visits
 from app.services.record_assembly import (
-    attach_files, attach_medicines, attach_related, fetch_owned_records, finish_records,
+    attach_medicines, attach_related, fetch_owned_records, finish_records,
     has_bill_columns, has_checked_column, has_lab_column, has_visit_column, record_columns,
 )
 from app.services.lab_results import number as lab_number
@@ -525,46 +525,6 @@ def toggle_insurance(profile_id: str, record_id: str, user_id: str = Depends(get
     return result.data[0]
 
 
-@router.get("/{profile_id}/bills")
-def get_bills(profile_id: str, user_id: str = Depends(get_current_user)):
-    _assert_profile_owned(profile_id, user_id)
-    result = (
-        supabase.table("records")
-        .select(_list_columns())
-        .eq("profile_id", profile_id)
-        .eq("document_category", "bill")
-        .order("document_date", desc=True)
-        .execute()
-    )
-    records = attach_files(result.data)
-
-    months = {}
-    total_spent = 0
-    total_claimed = 0
-    for r in records:
-        amt = float(r.get("bill_amount") or 0)
-        total_spent += amt
-        if r.get("insurance_claimed"):
-            total_claimed += amt
-
-        date_str = r.get("document_date") or (r.get("created_at") or "")[:10]
-        month_key = date_str[:7] if date_str else "Unknown"
-        if month_key not in months:
-            months[month_key] = {"month": month_key, "total": 0, "bills": []}
-        months[month_key]["total"] += amt
-        months[month_key]["bills"].append(r)
-
-    return {
-        "summary": {
-            "total_spent": total_spent,
-            "total_claimed": total_claimed,
-            "unclaimed": total_spent - total_claimed,
-        },
-        "months": list(months.values()),
-    }
-
-
-# Both of these call the LLM on every request.
 @router.get("/{profile_id}/health-journey")
 @limiter.limit("10/minute")
 @limiter.limit(AI_QUESTIONS_PER_DAY)

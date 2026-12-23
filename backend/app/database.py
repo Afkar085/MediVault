@@ -7,7 +7,26 @@ from supabase import Client, create_client
 from app.config import settings
 from app.logger import logger
 
-supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY)
+
+def _connect(url: str, key: str) -> Client:
+    """A client for either kind of Supabase key.
+
+    Supabase is retiring the long service_role key (early 2027, says its
+    documentation) for short ones starting sb_secret_. This version of the
+    library refuses those before sending anything, because they are not shaped
+    like the old ones. So it is created with a stand-in and then given the real
+    key, in the same two headers the newest version of the library sends. The
+    key can be changed in the host's settings on any day, with no new release.
+    """
+    if not key.startswith("sb_"):
+        return create_client(url, key)
+    client = create_client(url, "stand.in.key")
+    client.supabase_key = key
+    client.options.headers.update({"apiKey": key, "Authorization": f"Bearer {key}"})
+    return client
+
+
+supabase: Client = _connect(settings.SUPABASE_URL, settings.SUPABASE_KEY)
 
 
 class RetryDroppedConnection(httpx.BaseTransport):

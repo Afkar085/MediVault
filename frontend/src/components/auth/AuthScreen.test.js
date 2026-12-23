@@ -43,7 +43,7 @@ test('the server is woken as soon as the sign-in screen shows', () => {
   expect(wakeServer).toHaveBeenCalledTimes(1);
 });
 
-test('a slow sign-in says the server is waking instead of sitting silent', async () => {
+test('a slow sign-in says it is still connecting instead of sitting silent', async () => {
   jest.useFakeTimers();
   try {
     API.post.mockReturnValue(new Promise(() => {}));  // a server still asleep
@@ -52,9 +52,9 @@ test('a slow sign-in says the server is waking instead of sitting silent', async
     fill('Password', 'a-good-password');
     fireEvent.submit(screen.getByRole('button', { name: /^sign in$/i }).closest('form'));
 
-    expect(screen.queryByText(/waking the server up/i)).toBeNull();
+    expect(screen.queryByText(/still connecting/i)).toBeNull();
     act(() => { jest.advanceTimersByTime(5000); });
-    expect(screen.getByText(/waking the server up/i)).toBeInTheDocument();
+    expect(screen.getByText(/still connecting/i)).toBeInTheDocument();
   } finally {
     jest.useRealTimers();
   }
