@@ -140,3 +140,24 @@ def health_db(request: Request):
         logger.error("Database check failed: %s", e)
         return JSONResponse({"status": "error", "database": "unreachable"}, status_code=503)
     return {"status": "ok", "database": "ok"}
+
+
+@app.get("/health/reader")
+@limiter.limit("10/minute")
+def health_reader(request: Request):
+    """Whether the models that read documents still exist.
+
+    Groq retires them with a few weeks' notice. The app looks for a replacement
+    by itself, but a check that fails (and so sends an email) means it is known
+    about before anyone's prescription is.
+    """
+    from app.services import ocr
+    from app.services.model_finder import available
+
+    offered = available(ocr.client)
+    if not offered:
+        return JSONResponse({"status": "error", "reader": "unreachable"}, status_code=503)
+    retired = [m for m in (settings.GROQ_VISION_MODEL, settings.GROQ_TEXT_MODEL) if m not in offered]
+    if retired:
+        return JSONResponse({"status": "error", "reader": "retired", "models": retired}, status_code=503)
+    return {"status": "ok", "reader": "ok"}

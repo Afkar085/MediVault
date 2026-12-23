@@ -1,35 +1,23 @@
 import { useContext } from 'react';
 import { AppContext } from '../../App';
-import { fmt, fmtRel, drN, drInitial, getRecordDate, parseDate } from '../../utils/format';
+import { fmt, drN, drInitial, getRecordDate, groupByVisit, parseDate } from '../../utils/format';
 import Icon from '../common/Icon';
+import { LedgerRow } from '../common/Ledger';
 import { PageHeader, EmptyState } from '../common/ui';
 import { clickable } from '../../utils/interaction';
 
 const CAT_LABEL = { prescription: 'Rx', lab_report: 'Lab', bill: 'Bill', discharge_summary: 'Discharge' };
 
 export default function DoctorDetailPage() {
-  const { nav, navigate, goBack, docGroups } = useContext(AppContext);
+  const { nav, navigate, goBack, docGroups, openRecord } = useContext(AppContext);
   const { doctorKey, doctorName, specialty, hospital } = nav;
 
   const visits = docGroups[doctorKey] || [];
-
-  const visitGroups = {};
-  visits.forEach(r => {
-    const date = getRecordDate(r) || 'unknown';
-    if (!visitGroups[date]) visitGroups[date] = [];
-    visitGroups[date].push(r);
-  });
-  const sortedDates = Object.keys(visitGroups)
-    .filter(d => d !== 'unknown')
-    .sort((a, b) => b.localeCompare(a));
-  if (visitGroups['unknown']) sortedDates.push('unknown');
-
-  const lastVisit = visits[0];
+  const entries = groupByVisit(visits);
+  const byVisit = entries.filter(e => e.kind === 'visit');
+  const loose = entries.filter(e => e.kind === 'record').map(e => e.record);
+  const lastDate = byVisit[0]?.date || getRecordDate(visits[0] || {});
   const unassigned = !doctorName || doctorName === 'Unassigned';
-
-  const openVisit = (date) => {
-    navigate('visit-detail', { visitDate: date, doctorKey, doctorName, specialty, hospital });
-  };
 
   return (
     <div>
@@ -39,52 +27,42 @@ export default function DoctorDetailPage() {
         <div className="avatar avatar-lg">{drInitial(doctorName)}</div>
         <div className="dr-hero-stats">
           <div>
-            <div className="stat-val">{sortedDates.length}</div>
-            <div className="stat-lbl">{sortedDates.length === 1 ? 'Visit' : 'Visits'}</div>
+            <div className="stat-val">{byVisit.length}</div>
+            <div className="stat-lbl">{byVisit.length === 1 ? 'Visit' : 'Visits'}</div>
           </div>
           <div>
             <div className="stat-val">{visits.length}</div>
             <div className="stat-lbl">{visits.length === 1 ? 'Document' : 'Documents'}</div>
           </div>
-          {lastVisit && (
+          {lastDate && (
             <div>
-              <div className="stat-val stat-val-sm">{fmt(getRecordDate(lastVisit)) || fmtRel(lastVisit.created_at)}</div>
+              <div className="stat-val stat-val-sm">{fmt(lastDate)}</div>
               <div className="stat-lbl">Last visit</div>
             </div>
           )}
         </div>
       </div>
 
-      <h2 className="eyebrow eyebrow-section">Visits</h2>
+      {visits.length === 0 && (
+        <EmptyState icon="calendar_month" title="No visits yet">Add a prescription and the visit appears here.</EmptyState>
+      )}
 
-      {sortedDates.length === 0 ? (
-        <EmptyState icon="calendar_month" title="No visits yet">
-          Upload a record to create a visit entry.
-        </EmptyState>
-      ) : (
+      {byVisit.length > 0 && <h2 className="eyebrow eyebrow-section">Visits</h2>}
+      {byVisit.length > 0 && (
         <div className="list-card">
-          {sortedDates.map(date => {
-            const recs = visitGroups[date];
-            const cats = [...new Set(recs.map(r => r.document_category).filter(Boolean))];
-            const label = recs.find(r => r.diagnosis)?.diagnosis || '';
+          {byVisit.map(e => {
+            const cats = [...new Set(e.records.map(r => r.document_category).filter(Boolean))];
+            const label = e.records.find(r => r.diagnosis)?.diagnosis || '';
             return (
-              <div key={date} className="list-row" {...clickable(() => openVisit(date), 'Visit on ' + (fmt(date) || 'an unknown date'))}>
+              <div key={e.id} className="list-row" {...clickable(() => navigate('visit-detail', { visitId: e.id }), 'Visit on ' + fmt(e.date))}>
                 <div className="date-chip">
-                  {date === 'unknown' ? <Icon name="event" size={18} /> : (
-                    <>
-                      <span className="date-chip-mon">{parseDate(date)?.toLocaleDateString('en-IN', { month: 'short' })}</span>
-                      <span className="date-chip-day">{Number(date.slice(8, 10))}</span>
-                    </>
-                  )}
+                  <span className="date-chip-mon">{parseDate(e.date)?.toLocaleDateString('en-IN', { month: 'short' })}</span>
+                  <span className="date-chip-day">{Number(e.date.slice(8, 10))}</span>
                 </div>
                 <div className="list-row-body">
-                  <div className="list-row-title">{date === 'unknown' ? 'Date unknown' : fmt(date) || date}</div>
+                  <div className="list-row-title">{fmt(e.date)}</div>
                   {label && <div className="list-row-sub">{label}</div>}
-                  {cats.length > 0 && (
-                    <div className="badges">
-                      {cats.map(c => <span key={c} className={'badge cat-' + c}>{CAT_LABEL[c] || c}</span>)}
-                    </div>
-                  )}
+                  {cats.length > 0 && <div className="badges">{cats.map(c => <span key={c} className={'badge cat-' + c}>{CAT_LABEL[c] || 'Document'}</span>)}</div>}
                 </div>
                 <Icon name="chevron_right" size={20} style={{ color: 'var(--ink-4)' }} />
               </div>
@@ -92,6 +70,9 @@ export default function DoctorDetailPage() {
           })}
         </div>
       )}
+
+      {loose.length > 0 && <h2 className="eyebrow eyebrow-section">{byVisit.length ? 'Not from a visit' : 'Documents'}</h2>}
+      {loose.length > 0 && <ul className="rec-group">{loose.map(r => <LedgerRow key={r.id} r={r} onOpen={openRecord} />)}</ul>}
     </div>
   );
 }

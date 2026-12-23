@@ -17,6 +17,7 @@ from typing import List, Optional, Tuple
 from groq import Groq
 
 from app.config import settings
+from app.services.model_finder import ask_text_model
 from app.services.passages import relevant_passages
 
 logger = logging.getLogger(__name__)
@@ -155,8 +156,8 @@ def answer_question(question: str, records: List[dict], profile: dict) -> dict:
     )
 
     try:
-        response = client.chat.completions.create(
-            model=settings.GROQ_TEXT_MODEL,
+        response = ask_text_model(
+            client,
             messages=[{"role": "user", "content": prompt}],
             temperature=0.2,
             # Headroom for reasoning-model tokens (gpt-oss-120b) so the grounded

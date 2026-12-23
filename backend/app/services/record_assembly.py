@@ -25,6 +25,8 @@ FAILURE_REASON_COLUMN = "failure_reason"
 CHECKED_COLUMN = "checked_at"
 # Migration 012: the values on a lab report. Optional in the same way.
 LAB_COLUMN = "lab_results"
+# Migration 013: the visit a document came from, with the visit itself.
+VISIT_COLUMNS = "visit_id, visit:visits(id, doctor_name, visit_date, hospital_name)"
 
 _FILE_COLUMNS = "id, record_id, file_path, page_number, created_at"
 
@@ -34,6 +36,7 @@ _bill_columns = None
 _failure_reason_column = None
 _checked_column = None
 _lab_column = None
+_visit_column = None
 
 
 def has_bill_columns() -> bool:
@@ -114,6 +117,24 @@ def has_lab_column() -> bool:
     return _lab_column
 
 
+def has_visit_column() -> bool:
+    """Whether migration 013 (visits) has been applied."""
+    global _visit_column
+    if _visit_column is not None:
+        return _visit_column
+    try:
+        supabase.table("records").select(VISIT_COLUMNS).limit(1).execute()
+        _visit_column = True
+    except Exception as e:
+        message = str(e).lower()
+        if any(w in message for w in ("does not exist", "42703", "column", "relationship", "pgrst200")):
+            _visit_column = False
+            logger.info("No visits table; apply migration 013 to keep visits")
+        else:
+            return False
+    return _visit_column
+
+
 def record_columns() -> str:
     columns = BASE_RECORD_COLUMNS
     if has_bill_columns():
@@ -124,6 +145,8 @@ def record_columns() -> str:
         columns += ", " + CHECKED_COLUMN
     if has_lab_column():
         columns += ", " + LAB_COLUMN
+    if has_visit_column():
+        columns += ", " + VISIT_COLUMNS
     return columns
 
 

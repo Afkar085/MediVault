@@ -70,6 +70,7 @@ const Loading = null;
 export const AppContext = createContext(null);
 
 const POLL = 4000;
+const STALE_AFTER = 60 * 1000;
 
 const savedMember = () => {
   try { return localStorage.getItem('mv_member'); } catch (e) { return null; }
@@ -99,7 +100,7 @@ function MainApp({ onLogout }) {
   });
   const [selRec, setSelRec] = useState(null);
   const [toast, setToast] = useState(null);
-  const [visitUploading, setVisitUploading] = useState(false);
+  const [uploading, setUploading] = useState(false);
   // null when closed, otherwise the type to start the add sheet on.
   const [addOpen, setAddOpen] = useState(null);
   const [addVisit, setAddVisit] = useState(null);
@@ -315,7 +316,9 @@ function MainApp({ onLogout }) {
       })
       .catch(() => {
         if (activeProfileRef.current !== pid) return [];
-        setLoadError(true);
+        // A refresh that fails leaves what is on screen; only a first load
+        // with nothing to show is an error worth a whole screen.
+        if (!cachedRecordsRef.current.has(pid)) setLoadError(true);
         setLoading(false);
         return [];
       });
@@ -373,6 +376,18 @@ function MainApp({ onLogout }) {
     setLoading(!known);
     loadRecs(sel.id);
   }, [sel, loadRecs]);
+
+  // Coming back to the app after a while (the phone was locked, or another
+  // family member added something on theirs): bring it up to date quietly.
+  useEffect(() => {
+    let leftAt = 0;
+    const onChange = () => {
+      if (document.hidden) { leftAt = Date.now(); return; }
+      if (leftAt && Date.now() - leftAt > STALE_AFTER && activeProfileRef.current && !isDemo()) loadRecs(activeProfileRef.current);
+    };
+    document.addEventListener('visibilitychange', onChange);
+    return () => document.removeEventListener('visibilitychange', onChange);
+  }, [loadRecs]);
 
   // Reset the polling budget whenever the member changes or a new upload starts.
   useEffect(() => { pollCountRef.current = 0; }, [sel]);
@@ -499,30 +514,6 @@ function MainApp({ onLogout }) {
     }
   }, [sendUpload, sel, profiles, showToast, loadRecs]);
 
-  // Direct upload from inside a visit: the visit's date and doctor travel with
-  // the files, so the record lands in this visit and stays there.
-  const uploadToVisit = useCallback(async (files, type, doctorName, visitDate) => {
-    if (!files.length || !sel || uploadLockRef.current) return;
-    const accepted = acceptFiles(files);
-    if (!accepted.length) return;
-    uploadLockRef.current = true;
-    setVisitUploading(true);
-    try {
-      const data = await sendUpload(accepted, {
-        document_category: type,
-        document_date: visitDate,
-        doctor_name: doctorName && doctorName !== 'Unassigned' ? doctorName : '',
-      });
-      if (!data.duplicate) showToast('Uploaded. Reading the details now');
-    } catch (e) {
-      showToast(uploadErrorMessage(e), 'error');
-      if (!e?.response && sel) loadRecs(sel.id);
-    } finally {
-      uploadLockRef.current = false;
-      setVisitUploading(false);
-    }
-  }, [sel, loadRecs, showToast, acceptFiles, sendUpload]);
-
   // Attach documents to an EXISTING record (as extra pages of the same visit)
   // rather than creating a second record. This is what stops a visit from
   // accumulating duplicate records, and keeps one clean copy of the content
@@ -532,7 +523,7 @@ function MainApp({ onLogout }) {
     const accepted = acceptFiles(files);
     if (!accepted.length) return;
     uploadLockRef.current = true;
-    setVisitUploading(true);
+    setUploading(true);
     try {
       const res = await postFiles('/profiles/' + sel.id + '/records/' + recordId + '/pages', accepted);
       startReading(res.data);
@@ -543,7 +534,7 @@ function MainApp({ onLogout }) {
       showToast(uploadErrorMessage(e), 'error');
     } finally {
       uploadLockRef.current = false;
-      setVisitUploading(false);
+      setUploading(false);
     }
   }, [sel, loadRecs, showToast, acceptFiles]);
 
@@ -611,16 +602,15 @@ function MainApp({ onLogout }) {
     showUpload, justFiled, dismissFiled,
     dismissedDupes,
     keepDuplicates,
-    uploadToVisit,
     attachDocuments,
-    visitUploading,
+    uploading,
     onLogout,
   }), [
     profiles, sel, handleSelChange, addProfile, updateProfile, removeProfile, deleteAccount,
     records, loading, loadError, waking, refreshRecords, docGroups, docNameMap, sortedDocs,
     nav, navigate, updateNavParams, goBack, openRecord, openReview, setReviewGuard, showRecord, retryRecord, setLeaveGuard,
-    showToast, showUpload, justFiled, dismissFiled, dismissedDupes, keepDuplicates, uploadToVisit, attachDocuments,
-    visitUploading, onLogout,
+    showToast, showUpload, justFiled, dismissFiled, dismissedDupes, keepDuplicates, attachDocuments,
+    uploading, onLogout,
   ]);
 
   usePrefetchedScreens();

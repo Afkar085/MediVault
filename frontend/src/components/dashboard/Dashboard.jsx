@@ -191,7 +191,7 @@ export default function Dashboard() {
   }
 
   const saved = records.filter(r => !isFailed(r));
-  const lastVisit = fmt(saved.map(r => r.document_date).filter(Boolean).sort().pop());
+  const lastVisit = fmt(saved.map(r => r.visit?.visit_date || r.document_date).filter(Boolean).sort().pop());
 
   return (
     <div className="home">
@@ -238,7 +238,7 @@ export default function Dashboard() {
             <ul className="rec-group recent-list">
               {groupByVisit(records.filter(r => !isFailed(r))).slice(0, 5).map(e => (e.kind === 'visit'
                 ? <VisitCard key={e.id} entry={e} onOpen={openRecord} onAdd={(v) => showUpload('auto', v)}
-                    onOpenVisit={(en) => navigate('visit-detail', { visitDate: en.visit.date, doctorKey: en.visit.doctorKey, doctorName: en.visit.doctorName })} />
+                    onOpenVisit={(en) => navigate('visit-detail', { visitId: en.id })} />
                 : <LedgerRow key={e.id} r={e.record} onOpen={openRecord} />))}
             </ul>
           </section>

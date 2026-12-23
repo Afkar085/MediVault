@@ -6,6 +6,7 @@ the record is in services.record_pipeline, which runs as a background task.
 """
 from datetime import date, timedelta
 from typing import List, Optional
+from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
@@ -15,12 +16,12 @@ from app.database import supabase
 from app.limiter import AI_REREADS_PER_DAY, AI_UPLOADS_PER_DAY, limiter
 from app.logger import logger
 from app.services import document_files as files_svc
-from app.services import reading_jobs
+from app.services import reading_jobs, visits
 from app.services.document_files import UploadRejected
 from app.services.record_pipeline import (
     DOCUMENT_CATEGORIES, EXTRACTED_FIELDS, now, reextract,
 )
-from app.services.record_assembly import has_lab_column
+from app.services.record_assembly import has_lab_column, has_visit_column
 from app.services.storage import signed_url
 
 router = APIRouter()
@@ -130,10 +131,16 @@ async def upload_file(
     document_category: Optional[str] = Form(None),
     document_date: Optional[str] = Form(None),
     doctor_name: Optional[str] = Form(None),
+    visit_id: Optional[UUID] = Form(None),
     user_id: str = Depends(get_current_user),
 ):
     _assert_profile(profile_id, user_id)
     user_fields = _parse_upload_fields(document_category, document_date, doctor_name)
+    if visit_id and has_visit_column():
+        # The document joins the visit and keeps its own date and doctor.
+        if not visits.owned(str(visit_id), profile_id):
+            raise HTTPException(status_code=404, detail="That visit is no longer there.")
+        user_fields["visit_id"] = str(visit_id)
 
     entries = await _entries(files, user_id, profile_id, waiting)
     # Their bytes are in hand and will be stored under their own name.

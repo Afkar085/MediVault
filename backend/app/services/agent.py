@@ -16,6 +16,7 @@ from typing import List, Optional
 from groq import Groq
 
 from app.config import settings
+from app.services.model_finder import ask_text_model
 from app.services.agent_tools import TOOL_SCHEMAS, RecordTools
 
 logger = logging.getLogger(__name__)
@@ -57,8 +58,8 @@ def answer_with_tools(question: str, tools: RecordTools) -> Optional[dict]:
 
     for _ in range(MAX_ROUNDS):
         try:
-            response = client.chat.completions.create(
-                model=settings.GROQ_TEXT_MODEL,
+            response = ask_text_model(
+                client,
                 messages=messages,
                 tools=TOOL_SCHEMAS,
                 tool_choice="auto",

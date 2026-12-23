@@ -6,9 +6,11 @@ import Modal from '../common/Modal';
 import Icon from '../common/Icon';
 import { StatusPill } from '../common/ui';
 import { typeName } from '../common/Ledger';
-import { fmt, fmtRel, fmtDt, dateVal, drN, failureAdvice, failureTitle, getRecordDate, getRecordFiles, hasStoredDocument, isPending, reviewReasons, visitOf } from '../../utils/format';
+import { fmt, fmtRel, fmtDt, dateVal, drN, failureAdvice, failureTitle, getRecordFiles, hasStoredDocument, isPending, reviewReasons, sameVisit, visitOf } from '../../utils/format';
 import MedsTab from './MedsTab';
 import LabResults from '../labs/LabResults';
+import VisitPicker from '../visits/VisitPicker';
+import { ACCEPT_ATTR } from '../../utils/uploads';
 import { DetailsForm, DetailsView } from './DetailsTab';
 
 const FIELD_LABEL = {
@@ -31,7 +33,7 @@ const REVIEW_TEXT = { date: 'date', doctor: 'doctor', amount: 'amount' };
 const DISCARD = 'Discard your unsaved changes?';
 
 export default function RecordModal({ record, onClose }) {
-  const { sel, setRecords, showToast, showRecord, retryRecord, setLeaveGuard, docGroups, showUpload, openReview, navigate } = useContext(AppContext);
+  const { sel, setRecords, showToast, showRecord, retryRecord, setLeaveGuard, docGroups, showUpload, openReview, navigate, attachDocuments, uploading } = useContext(AppContext);
   // A family-wide search result can belong to a member other than the selected
   // one, so trust the record rather than the current selection.
   const profileId = record.profile_id || sel?.id;
@@ -200,12 +202,12 @@ export default function RecordModal({ record, onClose }) {
   const title = isBill ? (record.bill_title || record.hospital_name || 'Bill')
     : record.doctor_name ? drN(record.doctor_name) : record.hospital_name || typeName(record);
 
-  // The other documents from the same visit (same doctor, same day), and the
+  // The other documents from the same visit, and the
   // way to add one. Opening a prescription used to be a dead end: the bill for
   // it could only be added from a visit page three screens away.
   const visit = visitOf(record);
   const siblings = visit
-    ? ((docGroups || {})[visit.doctorKey] || []).filter(r => r.id !== record.id && getRecordDate(r) === visit.date)
+    ? ((docGroups || {})[visit.doctorKey] || []).filter(r => r.id !== record.id && r.status === 'done' && sameVisit(visitOf(r), visit))
     : [];
   const siblingLabel = (r) => {
     if (r.document_category === 'bill') {
@@ -232,6 +234,13 @@ export default function RecordModal({ record, onClose }) {
                   <span>{i + 1}/{files.length}</span>
                 </button>
               ))}
+              {record.status === 'done' && !editing && (
+                <label className={'record-page record-page-add' + (uploading ? ' is-disabled' : '')}>
+                  <Icon name="note_add" size={24} />{uploading ? 'Adding…' : 'Add a page'}
+                  <input type="file" className="sr-only" multiple accept={ACCEPT_ATTR} disabled={uploading}
+                    onChange={e => { const picked = Array.from(e.target.files || []); e.target.value = ''; attachDocuments(record.id, picked); }} />
+                </label>
+              )}
             </div>
           ) : hasStoredDocument(record) && (
             <div className="notice">Preview unavailable right now. Your file is safe.</div>
@@ -244,22 +253,22 @@ export default function RecordModal({ record, onClose }) {
             {' · added '}{fmtRel(record.created_at)}
           </p>
 
-          {visit && !editing && (
-            <section className="visit-strip" aria-label="This visit">
-              <div className="visit-strip-lbl">This visit{siblings.length > 0 ? ' also has' : ''}</div>
-              <div className="visit-strip-row">
-                {siblings.map(r => (
-                  <button key={r.id} type="button" className="visit-chip" onClick={() => showRecord(r)}>
-                    <Icon name={r.document_category === 'bill' ? 'receipt_long' : r.document_category === 'lab_report' ? 'science' : 'description'} size={18} />
-                    {siblingLabel(r)}
+          {!editing && record.status === 'done' && (
+            <VisitPicker key={record.id + (record.visit_id || '')} record={record}>
+              {visit && (
+                <div className="visit-strip-row">
+                  {siblings.map(r => (
+                    <button key={r.id} type="button" className="visit-chip" onClick={() => showRecord(r)}>
+                      <Icon name={r.document_category === 'bill' ? 'receipt_long' : r.document_category === 'lab_report' ? 'science' : 'description'} size={18} />
+                      {siblingLabel(r)}
+                    </button>
+                  ))}
+                  <button type="button" className="visit-chip visit-chip-add" onClick={() => showUpload('auto', visit)}>
+                    <Icon name="add" size={18} />Add a bill or report
                   </button>
-                ))}
-                <button type="button" className="visit-chip visit-chip-add"
-                  onClick={() => showUpload('auto', visit)}>
-                  <Icon name="add" size={18} />Add a bill or report
-                </button>
-              </div>
-            </section>
+                </div>
+              )}
+            </VisitPicker>
           )}
 
           {failed && (

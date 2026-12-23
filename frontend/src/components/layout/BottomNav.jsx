@@ -4,7 +4,7 @@ import Icon from '../common/Icon';
 
 const TOP_PAGES = ['home', 'search', 'summary', 'profile'];
 // Screens reached from Home keep Home lit, so the bar always says where you are.
-const SECTION = { doctors: 'home', 'doctor-detail': 'home', 'visit-detail': 'home', journey: 'home', review: 'home', records: 'home', family: 'profile' };
+const SECTION = { doctors: 'home', 'doctor-detail': 'home', 'visit-detail': 'home', journey: 'home', review: 'home', records: 'home', labs: 'home', family: 'profile' };
 
 function Tab({ id, label, icon, page, navigate }) {
   const on = page === id;

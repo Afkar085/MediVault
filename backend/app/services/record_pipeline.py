@@ -14,6 +14,8 @@ from app.database import supabase
 from app.logger import logger
 from app.services.chunking import chunk_document
 from app.services.ocr import OcrUnavailable, extract_text_from_bytes
+from app.services import visits
+from app.services.record_assembly import has_visit_column
 from app.services.storage import BUCKET
 
 # Fields the extractor may fill in. It only ever fills a field that is still
@@ -423,7 +425,8 @@ def process_ocr(record_id: str, file_entries: list, content_types: list):
         )
 
         current = supabase.table("records").select(
-            "id, profile_id, visit_group, bill_amount, " + ", ".join(EXTRACTED_FIELDS)
+            "id, profile_id, created_at, visit_group, bill_amount, " + ", ".join(EXTRACTED_FIELDS)
+            + (", visit_id" if has_visit_column() else "")
         ).eq("id", record_id).execute().data
         if not current:
             logger.info("Record %s was deleted while it was being read", record_id)
@@ -445,6 +448,7 @@ def process_ocr(record_id: str, file_entries: list, content_types: list):
 
         merged = {**record, **update_data}
         update_data.update(_lab_update(merged.get("document_category"), combined_text))
+        update_data.update(visits.for_read_document(merged))
         if merged.get("doctor_name") and not record.get("visit_group"):
             vg = _compute_visit_group(record["profile_id"], merged["doctor_name"], merged.get("document_date") or "")
             if vg:
@@ -546,6 +550,7 @@ def process_added_pages(record_id: str, new_file_entries: list, content_types: l
             update_data.update(fields_to_fill(record, data))
             category = record.get("document_category") or update_data.get("document_category")
             update_data.update(_lab_update(category, added_text, record.get("lab_results")))
+            update_data.update(visits.for_read_document({**record, **update_data}))
 
             # Brand-level matching here: a second copy of the same prescription
             # lists "AZEE" where the first said "AZEE 500MG TABLET".

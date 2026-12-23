@@ -3,10 +3,10 @@ from pydantic import BaseModel, Field
 from app.schemas.record import RecordUpdate, RecordEditResponse
 from app.core.dependencies import get_current_user
 from app.database import supabase
-from app.services import summary_cache
+from app.services import summary_cache, visits
 from app.services.record_assembly import (
     attach_files, attach_medicines, attach_related, fetch_owned_records, finish_records,
-    has_bill_columns, has_checked_column, has_lab_column, record_columns,
+    has_bill_columns, has_checked_column, has_lab_column, has_visit_column, record_columns,
 )
 from app.services.lab_results import number as lab_number
 from app.services.retrieval import select_context_records, vector_search
@@ -20,8 +20,10 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
+from uuid import UUID
 from groq import Groq
 from app.config import settings
+from app.services.model_finder import ask_text_model
 
 router = APIRouter()
 
@@ -364,10 +366,38 @@ def update_record(profile_id: str, record_id: str, body: RecordUpdate, user_id: 
         except Exception as e:
             logger.warning("Could not record edit history for %s: %s", record_id, e)
 
+    if "doctor_name" in data or "document_date" in data:
+        try:
+            visits.after_edit(existing, {**existing, **data})
+        except Exception as e:
+            # The person's correction is saved either way.
+            logger.warning("Visit not updated for record %s: %s", record_id, type(e).__name__)
+
     record = _owned_record(profile_id, user_id, record_id)
     if unsaved_fields:
         record["unsaved_fields"] = unsaved_fields
     return record
+
+
+class VisitChoice(BaseModel):
+    """An existing visit, or null: "not from any of these"."""
+
+    visit_id: Optional[UUID] = None
+
+
+@router.put("/{profile_id}/records/{record_id}/visit", response_model=None)
+def move_to_visit(profile_id: str, record_id: str, body: VisitChoice, user_id: str = Depends(get_current_user)):
+    """Say which visit a document came from. Its own date never changes."""
+    existing = _owned_record(profile_id, user_id, record_id)
+    if not has_visit_column():
+        raise HTTPException(status_code=409, detail="Visits can be changed once migration 013 has been run in Supabase.")
+    target = str(body.visit_id) if body.visit_id else None
+    if target and not visits.owned(target, profile_id):
+        raise HTTPException(status_code=404, detail="That visit is no longer there.")
+    if target != existing.get("visit_id"):
+        supabase.table("records").update({"visit_id": target, "updated_at": _now()}).eq("id", record_id).execute()
+        visits.drop_if_empty(existing.get("visit_id"))
+    return _owned_record(profile_id, user_id, record_id)
 
 
 @router.delete("/{profile_id}/records/{record_id}")
@@ -375,7 +405,8 @@ def delete_record(profile_id: str, record_id: str, user_id: str = Depends(get_cu
     _assert_profile_owned(profile_id, user_id)
 
     files_result = supabase.table("record_files").select("file_path").eq("record_id", record_id).execute()
-    record_result = supabase.table("records").select("file_path").eq("id", record_id).eq("profile_id", profile_id).execute()
+    columns = "file_path, visit_id" if has_visit_column() else "file_path"
+    record_result = supabase.table("records").select(columns).eq("id", record_id).eq("profile_id", profile_id).execute()
     if not record_result.data:
         raise HTTPException(status_code=404, detail="Record not found")
 
@@ -407,6 +438,8 @@ def delete_record(profile_id: str, record_id: str, user_id: str = Depends(get_cu
     )
     if check.data:
         raise HTTPException(status_code=500, detail="The record could not be deleted. Please try again.")
+
+    visits.drop_if_empty(record_result.data[0].get("visit_id"))
 
     # Only now are the files removed. One that another record still points to
     # is kept.
@@ -534,8 +567,8 @@ def get_health_journey(request: Request, profile_id: str, user_id: str = Depends
     summary = ""
     try:
         client = Groq(api_key=settings.GROQ_API_KEY, timeout=60.0, max_retries=1)
-        response = client.chat.completions.create(
-            model=settings.GROQ_TEXT_MODEL,
+        response = ask_text_model(
+            client,
             messages=[{
                 "role": "user",
                 "content": f"""Summarize this patient's health journey as a concise timeline narrative.

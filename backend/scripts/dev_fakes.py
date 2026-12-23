@@ -46,8 +46,10 @@ SCHEMA: Dict[str, List[str]] = {
         "failure_reason",  # migration 008
         "checked_at",  # migration 010
         "lab_results",  # migration 012
+        "visit_id",  # migration 013
     ],
     "medicines": ["id", "record_id", "name", "dosage", "frequency", "duration"],
+    "visits": ["id", "profile_id", "doctor_name", "doctor_key", "visit_date", "hospital_name", "created_at"],
     "record_edits": ["id", "record_id", "field_name", "old_value", "new_value", "edited_at"],
     "record_files": ["id", "record_id", "file_url", "file_path", "page_number", "created_at"],
     "document_passages": ["id", "record_id", "chunk_index", "content", "embedding", "created_at"],
@@ -68,6 +70,7 @@ DEFAULTS = {
 FOREIGN_KEYS = {
     "profiles": ("user_id", "users"),
     "records": ("profile_id", "profiles"),
+    "visits": ("profile_id", "profiles"),
     "medicines": ("record_id", "records"),
     "record_edits": ("record_id", "records"),
     "record_files": ("record_id", "records"),
@@ -76,7 +79,11 @@ FOREIGN_KEYS = {
     "user_medicines": ("user_id", "users"),
 }
 
-UNIQUE = {"users": [("email",)], "document_passages": [("record_id", "chunk_index")],
+# Links that are optional and set to null when what they point at is deleted.
+SOFT_KEYS = {"records": ("visit_id", "visits")}
+
+UNIQUE = {"visits": [("profile_id", "doctor_key", "visit_date")],  # migration 013
+          "users": [("email",)], "document_passages": [("record_id", "chunk_index")],
           "record_files": [("file_path",)],  # migration 005
           "refresh_tokens": [("token_hash",)],  # migration 007
           "user_medicines": [("user_id", "brand_clean")]}  # migration 009
@@ -148,6 +155,11 @@ class FakeDB:
                     raise FakeAPIError(f"duplicate key value violates unique constraint on {table}{cols}")
 
     def _cascade_delete(self, table: str, ids: List[str]):
+        for child, (column, parent) in SOFT_KEYS.items():
+            if parent == table:
+                for r in self.tables[child]:
+                    if r.get(column) in ids:
+                        r[column] = None
         for child, (column, parent) in FOREIGN_KEYS.items():
             if parent != table:
                 continue
@@ -281,9 +293,15 @@ class _Query:
         # split on commas that are not inside an embedded resource's parens
         parts = [p.strip() for p in re.split(r",(?![^()]*\))", spec) if p.strip()]
         for part in parts:
-            embed = re.match(r"^(\w+)(?:!inner)?\((.*)\)$", part)
+            embed = re.match(r"^(?:(?P<name>\w+):)?(\w+)(?:!inner)?\((.*)\)$", part)
+            if embed and SOFT_KEYS.get(self.table, ("", ""))[1] == embed.group(2):
+                column, parent = SOFT_KEYS[self.table]
+                cols = [c.strip() for c in embed.group(3).split(",")]
+                match = next((p for p in self.db.tables[parent] if p["id"] == row.get(column)), None)
+                out[embed.group("name") or parent] = {c: match.get(c) for c in cols} if match else None
+                continue
             if embed:
-                parent, cols = embed.group(1), [c.strip() for c in embed.group(2).split(",")]
+                parent, cols = embed.group(2), [c.strip() for c in embed.group(3).split(",")]
                 child_fk = FOREIGN_KEYS.get(parent)
                 if child_fk and child_fk[1] == self.table:  # one to many, e.g. medicines(*)
                     cols = SCHEMA[parent] if cols == ["*"] else cols
@@ -567,7 +585,12 @@ class FakeGroq:
     failing = False    # toggled by /__dev/models in dev_server.py
 
     def __init__(self, *args, **kwargs):
+        from types import SimpleNamespace
+
+        from app.config import settings
         self.chat = _Chat(FakeGroq.db)
+        ids = (settings.GROQ_VISION_MODEL, settings.GROQ_TEXT_MODEL)
+        self.models = SimpleNamespace(list=lambda: SimpleNamespace(data=[SimpleNamespace(id=i) for i in ids]))
 
 
 def install(db: FakeDB) -> None:

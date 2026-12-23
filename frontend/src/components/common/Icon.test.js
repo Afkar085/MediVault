@@ -1,14 +1,14 @@
 /**
- * Every icon the app draws must be in the icon font that index.html loads.
- * The font is cut down to a list of names (the full one is megabytes), and a
- * name missing from the list shows as its word: "favorite", "delete".
+ * Every icon the app draws must have its shape in iconPaths.js: one that does
+ * not is an empty space on the button.
  */
+import { FILLED, PATHS } from './iconPaths';
+
 const fs = require('fs');
 const path = require('path');
 
 const SRC = path.join(__dirname, '..', '..');
-const html = fs.readFileSync(path.join(SRC, '..', 'public', 'index.html'), 'utf8');
-const loaded = new Set(html.match(/icon_names=([a-z0-9_,]+)/)[1].split(','));
+const loaded = new Set(Object.keys(PATHS));
 
 const files = [];
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).forEach(e => {
@@ -28,12 +28,13 @@ files.forEach(f => {
   for (const m of text.matchAll(/\bicon:\s*'([a-z0-9_]+)'/g)) used.add(m[1]);
 });
 
-test('the icon list in index.html is in alphabetical order, as Google requires', () => {
-  const list = html.match(/icon_names=([a-z0-9_,]+)/)[1].split(',');
-  expect(list).toEqual([...list].sort());
+test('no icon depends on a font server', () => {
+  const html = fs.readFileSync(path.join(SRC, '..', 'public', 'index.html'), 'utf8');
+  expect(html).not.toMatch(/Material\+Symbols/);
+  Object.keys(FILLED).forEach(n => expect(PATHS[n]).toBeTruthy());
 });
 
-test('every icon name used in the app is loaded by the icon font', () => {
+test('every icon name used in the app has a shape', () => {
   const missing = [...used].filter(n => !loaded.has(n) && !['bill', 'lab_report', 'prescription'].includes(n));
   expect(missing).toEqual([]);
 });

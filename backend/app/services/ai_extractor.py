@@ -4,6 +4,7 @@ import random
 import time
 from groq import Groq
 from app.config import settings
+from app.services.model_finder import ask_text_model
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +32,8 @@ def _ask(prompt: str):
     for attempt in range(1, MAX_ATTEMPTS + 1):
         started = time.monotonic()
         try:
-            return client.chat.completions.create(
-                model=settings.GROQ_TEXT_MODEL,
+            return ask_text_model(
+                client,
                 messages=[{"role": "user", "content": prompt}],
                 temperature=0.1,
                 # gpt-oss-120b is a reasoning model: reasoning tokens count

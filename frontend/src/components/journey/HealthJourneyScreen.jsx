@@ -1,9 +1,11 @@
-import { useState, useEffect, useContext } from 'react';
+import { useState, useEffect, useContext, useMemo } from 'react';
 import { AppContext } from '../../App';
 import API from '../../api';
 import { InlineMarkdown } from '../ask/AnswerText';
 import Icon from '../common/Icon';
-import Ledger from '../common/Ledger';
+import { LedgerRow, monthLabel } from '../common/Ledger';
+import VisitCard from '../common/VisitCard';
+import { groupByVisit, todayISO } from '../../utils/format';
 import { PageHeader, EmptyState } from '../common/ui';
 
 /** A short AI summary, written only when someone asks for it. */
@@ -31,7 +33,7 @@ function Summary({ sel }) {
   }, [sel, open, lines, attempt]);
 
   return (
-    <div className={'summary' + (open ? ' open' : '')}>
+    <div className={'ai-summary' + (open ? ' open' : '')}>
       <button className="summary-head" onClick={() => setOpen(o => !o)} aria-expanded={open}>
         <Icon name="auto_awesome" size={20} />
         <span className="summary-title">AI summary</span>
@@ -55,9 +57,38 @@ function Summary({ sel }) {
   );
 }
 
-/** Every record for this person, newest first, by month. */
+const PAGE = 20;
+
+/** Visits, and anything that belongs to none, newest first under each month. */
+function Months({ records, openRecord, navigate, showUpload }) {
+  const [shown, setShown] = useState(PAGE);
+  const entries = useMemo(() => groupByVisit(records), [records]);
+  const months = [];
+  entries.slice(0, shown).forEach(e => {
+    const key = e.date.slice(0, 7) || 'undated';
+    if (months[months.length - 1]?.key !== key) months.push({ key, entries: [] });
+    months[months.length - 1].entries.push(e);
+  });
+  return (
+    <div className="rec-list">
+      {months.map(m => (
+        <section key={m.key} aria-label={monthLabel(m.key)}>
+          <h2 className="month-lbl">{monthLabel(m.key)}{m.key === todayISO().slice(0, 7) && <span className="month-now">This month</span>}</h2>
+          <ul className="rec-group recent-list">
+            {m.entries.map(e => (e.kind === 'visit'
+              ? <VisitCard key={e.id} entry={e} onOpen={openRecord} onAdd={(v) => showUpload('auto', v)} onOpenVisit={(en) => navigate('visit-detail', { visitId: en.id })} />
+              : <LedgerRow key={e.id} r={e.record} onOpen={openRecord} />))}
+          </ul>
+        </section>
+      ))}
+      {entries.length > shown && <button className="more-btn" onClick={() => setShown(n => n + PAGE)}>Show more ({entries.length - shown})</button>}
+    </div>
+  );
+}
+
+/** Everything for this person, in the order it happened. */
 export default function HealthJourneyScreen() {
-  const { sel, records, goBack, openRecord } = useContext(AppContext);
+  const { sel, records, goBack, openRecord, navigate, showUpload } = useContext(AppContext);
   const done = records.filter(r => r.status === 'done');
 
   return (
@@ -68,7 +99,7 @@ export default function HealthJourneyScreen() {
       ) : (
         <>
           {done.length > 0 && <Summary key={sel?.id} sel={sel} />}
-          <Ledger records={records} onOpen={openRecord} />
+          <Months key={sel?.id} records={records} openRecord={openRecord} navigate={navigate} showUpload={showUpload} />
         </>
       )}
     </div>

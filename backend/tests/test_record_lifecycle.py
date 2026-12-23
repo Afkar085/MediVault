@@ -29,7 +29,7 @@ _DB_MODULES = [
     "app.api.v1.endpoints.upload", "app.services.document_files", "app.services.record_pipeline",
     "app.api.v1.endpoints.records", "app.api.v1.endpoints.search",
     "app.api.v1.endpoints.auth", "app.api.v1.endpoints.profile", "app.api.v1.endpoints.assistant",
-    "app.services.reading_jobs", "app.services.storage", "app.services.record_assembly", "app.services.passages",
+    "app.services.reading_jobs", "app.services.visits", "app.services.storage", "app.services.record_assembly", "app.services.passages",
     "app.services.retrieval", "app.services.agent_tools",
 ]
 _MODEL_MODULES = ["app.services.ocr", "app.services.ai_extractor", "app.services.rag", "app.services.agent"]
@@ -48,6 +48,7 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(importlib.import_module("app.services.record_assembly"), "_bill_columns", None)
     monkeypatch.setattr(importlib.import_module("app.services.record_assembly"), "_checked_column", None)
     monkeypatch.setattr(importlib.import_module("app.services.record_assembly"), "_lab_column", None)
+    monkeypatch.setattr(importlib.import_module("app.services.record_assembly"), "_visit_column", None)
     from app.limiter import limiter
     monkeypatch.setattr(limiter, "enabled", False)
 

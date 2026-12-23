@@ -102,7 +102,8 @@ export const buildDocGroups = records => {
   const docGroups = {};
   const docNameMap = {};
   records.forEach(r => {
-    const raw = r.doctor_name || 'Unassigned';
+    // A bill from a doctor's visit is listed with that doctor, whoever issued it.
+    const raw = visitOf(r)?.doctorName || r.doctor_name || 'Unassigned';
     const key = normalizeDrKey(raw) || 'unassigned';
     if (!docNameMap[key]) docNameMap[key] = raw;
     if (!docGroups[key]) docGroups[key] = [];
@@ -201,7 +202,7 @@ export const reviewReasons = r => {
   if (!r.document_date) reasons.push('date');
   // Only what the record cannot do without: a prescription is from someone;
   // a lab report or general document may have neither, and that is fine.
-  if (r.document_category === 'prescription' && !r.doctor_name && !r.hospital_name) reasons.push('doctor');
+  if (r.document_category === 'prescription' && !r.doctor_name && !r.hospital_name && !r.visit) reasons.push('doctor');
   if (r.document_category === 'bill' && r.bill_amount == null) reasons.push('amount');
   return reasons;
 };
@@ -242,49 +243,60 @@ export const duplicateGroupId = group => group.map(r => r.id).sort().join(',');
  * canteen), so it says nothing about where the doctor practises.
  */
 export const doctorHospital = records =>
-  (records || []).find(r => r.hospital_name && r.document_category !== 'bill')?.hospital_name || '';
+  (records || []).find(r => r.hospital_name && !['bill', 'lab_report'].includes(r.document_category))?.hospital_name
+  || (records || []).find(r => r.visit?.hospital_name)?.visit.hospital_name
+  || (records || []).find(r => r.hospital_name && r.document_category !== 'bill')?.hospital_name || '';
 
 export const getRecordDate = r => r.document_date?.slice(0, 10) || r.created_at?.slice(0, 10) || null;
 
 /**
- * The visit a record belongs to: one doctor on one day. Null when the record
- * names no doctor, because there is then nothing to group it with.
+ * The visit a record came from.
  *
- * This is the same rule the visit page applies. Keeping it in one place is
- * what lets "add to this visit" promise that the document lands there.
+ * The server keeps visits (migration 013), so a pharmacy bill dated the next
+ * day, with no doctor on it, still sits with its prescription. Null means it
+ * belongs to none. Where the server does not keep them (the demo, or before
+ * the migration) a visit is worked out the old way: one doctor on one day.
  */
 export const visitOf = r => {
-  const doctorKey = normalizeDrKey(r?.doctor_name);
-  const date = r ? getRecordDate(r) : null;
+  if (!r) return null;
+  if (r.visit) {
+    return { id: r.visit.id, visitId: r.visit.id, doctorKey: normalizeDrKey(r.visit.doctor_name),
+      doctorName: r.visit.doctor_name, date: r.visit.visit_date };
+  }
+  if ('visit' in r) return null;
+  const doctorKey = normalizeDrKey(r.doctor_name);
+  const date = getRecordDate(r);
   if (!doctorKey || !date) return null;
   return { id: doctorKey + '|' + date, doctorKey, doctorName: r.doctor_name, date };
 };
 
-export const sameVisit = (a, b) => !!a && !!b && a.doctorKey === b.doctorKey && a.date === b.date;
+export const sameVisit = (a, b) => !!a && !!b && a.id === b.id;
 
 /**
- * Records as a person thinks of them: one entry per visit (a doctor on a day,
- * with everything that came from it), and a plain entry for anything that
- * names no doctor or is still being read. Newest first.
+ * Records as a person thinks of them: one entry per visit (with everything
+ * that came from it), and a plain entry for anything that belongs to no visit
+ * or is still being read. Newest first.
  */
 export const groupByVisit = (records) => {
   const entries = [];
   const byVisit = new Map();
   [...(records || [])]
-    .sort((a, b) => String(getRecordDate(b) || '').localeCompare(String(getRecordDate(a) || ''))
-      || String(b.created_at).localeCompare(String(a.created_at)))
+    .sort((a, b) => String(getRecordDate(a) || '').localeCompare(String(getRecordDate(b) || ''))
+      || String(a.created_at).localeCompare(String(b.created_at)))
     .forEach(r => {
       const v = r.status === 'done' || !r.status ? visitOf(r) : null;
-      if (!v) { entries.push({ kind: 'record', id: r.id, record: r }); return; }
+      if (!v) { entries.push({ kind: 'record', id: r.id, record: r, date: getRecordDate(r) || '', at: String(r.created_at) }); return; }
       let entry = byVisit.get(v.id);
       if (!entry) {
-        entry = { kind: 'visit', id: v.id, visit: v, records: [] };
+        entry = { kind: 'visit', id: v.id, visit: v, records: [], date: v.date, at: '' };
         byVisit.set(v.id, entry);
         entries.push(entry);
       }
+      // Inside a visit, oldest first: the prescription, then what followed.
       entry.records.push(r);
+      if (String(r.created_at) > entry.at) entry.at = String(r.created_at);
     });
-  return entries;
+  return entries.sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at));
 };
 
 /**
@@ -361,6 +373,16 @@ export const summaryOf = (records, today = new Date()) => {
     .filter(r => r.document_category === 'lab_report')
     .sort((a, b) => timeOf(b.document_date || b.created_at) - timeOf(a.document_date || a.created_at))[0] || null;
   return { now, earlier: earlier.slice(0, EARLIER_LIMIT), visits, report };
+};
+
+/** Visits near the day of this document, nearest first: the likely answers to
+ *  "which visit is this from?". */
+export const nearbyVisits = (records, record, limit = 3) => {
+  const day = timeOf(getRecordDate(record));
+  return recentVisits(records, Infinity)
+    .filter(v => v.visitId)
+    .sort((a, b) => Math.abs(timeOf(a.date) - day) - Math.abs(timeOf(b.date) - day))
+    .slice(0, limit);
 };
 
 /** The latest visits among these records, newest first. */
