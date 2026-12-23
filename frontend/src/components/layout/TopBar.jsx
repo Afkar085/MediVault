@@ -60,7 +60,8 @@ export default function TopBar() {
             <Icon name="add" size={20} /> Add document
           </button>
         </div>
-        <button className="band-search" onClick={() => navigate('search')} aria-label="Search the records"><Icon name="search" size={22} /></button>
+        {/* Home has its own search box. */}
+        {nav.page !== 'home' && <button className="band-search" onClick={() => navigate('search')} aria-label="Search the records"><Icon name="search" size={22} /></button>}
         {sel && (
           <button className="member-chip" onClick={() => setOpen(true)} aria-label={'Switch family member, currently ' + sel.name}>
             <span className="member-av">{sel.name[0].toUpperCase()}</span>
