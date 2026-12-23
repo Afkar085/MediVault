@@ -43,7 +43,7 @@ DB = dev_fakes.FakeDB()
 DB.base_url = f"http://localhost:{PORT}"
 dev_fakes.install(DB)
 
-from fastapi import HTTPException  # noqa: E402
+from fastapi import HTTPException, Request  # noqa: E402
 from fastapi.responses import Response  # noqa: E402
 
 from app.core.security import hash_password  # noqa: E402
@@ -55,6 +55,13 @@ def dev_storage(path: str):
     if path not in DB.storage_objects:
         raise HTTPException(status_code=404)
     return Response(DB.storage_objects[path], media_type=DB.storage_types.get(path, "image/png"))
+
+
+@app.put("/__dev_upload/{path:path}", include_in_schema=False)
+async def dev_direct_upload(path: str, request: Request):
+    DB.storage.from_("medical-records").upload(path, await request.body(),
+                                               {"content-type": request.headers.get("content-type", "")})
+    return {"Key": path}
 
 
 @app.get("/__dev/sample/{name}", include_in_schema=False)

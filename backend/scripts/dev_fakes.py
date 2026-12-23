@@ -118,6 +118,7 @@ class FakeDB:
         self.lock = threading.RLock()
         self.storage_objects: Dict[str, bytes] = {}
         self.storage_types: Dict[str, str] = {}
+        self.storage_created: Dict[str, str] = {}  # only set by tests about age
         self.base_url = "http://localhost:8787"
         # Counters a test or the dev console can read to check request volume.
         self.stats = {"selects": 0, "vision_calls": 0, "text_calls": 0, "signings": 0, "writes": 0}
@@ -237,9 +238,16 @@ class _Query:
 
     def _matches(self, row) -> bool:
         for kind, column, value, negate in self.filters:
-            if column not in SCHEMA[self.table]:
+            if "." in column:  # a filter on the parent, e.g. profiles.user_id
+                parent, parent_column = column.split(".")
+                fk = FOREIGN_KEYS.get(self.table)
+                if not fk or fk[1] != parent or parent_column not in SCHEMA[parent]:
+                    raise FakeAPIError(f"no relationship for filter {column}")
+                cell = next((p for p in self.db.tables[parent] if p["id"] == row.get(fk[0])), {}).get(parent_column)
+            elif column not in SCHEMA[self.table]:
                 raise FakeAPIError(f"column {self.table}.{column} does not exist")
-            cell = row.get(column)
+            else:
+                cell = row.get(column)
             if kind == "eq":
                 ok = cell is not None and str(cell) == str(value)
             elif kind == "neq":
@@ -272,9 +280,15 @@ class _Query:
         # split on commas that are not inside an embedded resource's parens
         parts = [p.strip() for p in re.split(r",(?![^()]*\))", spec) if p.strip()]
         for part in parts:
-            embed = re.match(r"^(\w+)\((.*)\)$", part)
+            embed = re.match(r"^(\w+)(?:!inner)?\((.*)\)$", part)
             if embed:
                 parent, cols = embed.group(1), [c.strip() for c in embed.group(2).split(",")]
+                child_fk = FOREIGN_KEYS.get(parent)
+                if child_fk and child_fk[1] == self.table:  # one to many, e.g. medicines(*)
+                    cols = SCHEMA[parent] if cols == ["*"] else cols
+                    out[parent] = [{c: copy.deepcopy(r.get(c)) for c in cols}
+                                   for r in self.db.tables[parent] if r.get(child_fk[0]) == row["id"]]
+                    continue
                 fk = FOREIGN_KEYS.get(self.table)
                 if not fk or fk[1] != parent:
                     raise FakeAPIError(f"no relationship between {self.table} and {parent}")
@@ -390,6 +404,19 @@ class _Storage:
         with self.db.lock:
             removed = [p for p in paths if self.db.storage_objects.pop(p, None) is not None]
         return [{"name": p} for p in removed]
+
+    def move(self, from_path, to_path):  # pragma: no cover - parity with the real client
+        self.upload(to_path, self.download(from_path))
+        self.remove([from_path])
+
+    def list(self, folder=None, options=None):
+        prefix = (folder or "").rstrip("/") + "/"
+        with self.db.lock:
+            return [{"name": p[len(prefix):], "created_at": self.db.storage_created.get(p, _now() + "Z")}
+                    for p in self.db.storage_objects if p.startswith(prefix) and "/" not in p[len(prefix):]]
+
+    def create_signed_upload_url(self, path):
+        return {"signed_url": f"{self.db.base_url}/__dev_upload/{path}?token=x", "token": "x", "path": path}
 
     def _sign(self, path):
         # Counted: against real Supabase each of these is an HTTPS round-trip,

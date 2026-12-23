@@ -165,3 +165,32 @@ test('coming back to a member shows their records at once instead of a skeleton'
   });
   expect(screen.getAllByText('Dr. Bob Doc Two').length).toBeGreaterThan(0);
 });
+
+test('the last member’s records are asked for without waiting for the member list, and only once', async () => {
+  localStorage.setItem('mv_member', 'p-bob');
+  const members = deferred();
+  API.get.mockImplementation((url) => {
+    if (url === '/profiles') return members.promise;
+    if (url === '/profiles/p-bob/records') return Promise.resolve({ data: [record('r-bob', 'Bob Doc')] });
+    return Promise.resolve({ data: [] });
+  });
+  render(<App />);
+  const asked = () => API.get.mock.calls.filter(([url]) => url === '/profiles/p-bob/records').length;
+  expect(asked()).toBe(1);  // before the member list has answered
+
+  await act(async () => { members.resolve({ data: [ALICE, BOB] }); await Promise.resolve(); });
+  expect((await screen.findAllByText('Dr. Bob Doc')).length).toBeGreaterThan(0);
+  expect(asked()).toBe(1);
+});
+
+test('an early answer for a member who is gone is never shown', async () => {
+  localStorage.setItem('mv_member', 'p-gone');
+  API.get.mockImplementation((url) => {
+    if (url === '/profiles') return Promise.resolve({ data: [ALICE] });
+    if (url === '/profiles/p-gone/records') return Promise.reject(new Error('404'));
+    if (url === '/profiles/p-alice/records') return Promise.resolve({ data: [record('r-alice', 'Alice Doc')] });
+    return Promise.resolve({ data: [] });
+  });
+  render(<App />);
+  expect((await screen.findAllByText('Dr. Alice Doc')).length).toBeGreaterThan(0);
+});
