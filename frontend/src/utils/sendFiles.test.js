@@ -1,6 +1,6 @@
 import axios from 'axios';
 import API from '../api';
-import { DIRECT_ABOVE_BYTES, postFiles, startReading } from './sendFiles';
+import { DIRECT_ABOVE_BYTES, postFiles, startReading, resumeReading } from './sendFiles';
 
 jest.mock('axios', () => ({ __esModule: true, default: { put: jest.fn() } }));
 jest.mock('../api', () => ({ __esModule: true, default: { post: jest.fn() } }));
@@ -51,4 +51,19 @@ test('a document is only asked to be read when the server says so', () => {
   expect(API.post).not.toHaveBeenCalled();
   startReading({ record_id: 'r', read_token: 't' });
   expect(API.post).toHaveBeenCalledWith('/read', { token: 't' }, expect.anything());
+});
+
+test('a document whose page was closed is asked for again after a reload, once', async () => {
+  sessionStorage.clear();
+  API.post.mockRejectedValue(new Error('page closed'));
+  startReading({ read_token: 'tok' });
+  await new Promise(r => setTimeout(r, 0));
+  API.post.mockClear();
+  API.post.mockResolvedValue({ data: { started: true } });
+  resumeReading();
+  expect(API.post).toHaveBeenCalledWith('/read', { token: 'tok' }, expect.anything());
+  await new Promise(r => setTimeout(r, 0));
+  API.post.mockClear();
+  resumeReading();
+  expect(API.post).not.toHaveBeenCalled();
 });

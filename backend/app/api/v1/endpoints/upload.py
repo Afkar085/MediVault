@@ -183,6 +183,7 @@ async def upload_file(
             **user_fields,
         }).execute()
         record_id = result.data[0]["id"]
+        stamp = result.data[0].get("updated_at") or stamp
     except Exception as e:
         logger.error("Could not create a record for an upload: %s", e)
         files_svc.discard(paths)
@@ -266,6 +267,9 @@ def retry_record(
         if current in ("processing", "extracting"):
             return {"record_id": record_id, "status": current, "started": False}
         raise HTTPException(status_code=409, detail="This document has already been read.")
+    # The database puts its own time on every update, so the ticket to read it
+    # must carry what was stored, not what was sent.
+    stamp = claimed[0].get("updated_at") or stamp
 
     read_token = reading_jobs.start(background_tasks, "new", user_id, record_id, paths,
                                     [files_svc.content_type_for_path(p) for p in paths], stamp)
@@ -351,7 +355,8 @@ async def add_pages(
         raise HTTPException(status_code=502, detail="The pages could not be added. Nothing was changed. Please try again.") from e
 
     stamp = now()
-    supabase.table("records").update({"status": "processing", "updated_at": stamp}).eq("id", record_id).execute()
+    marked = supabase.table("records").update({"status": "processing", "updated_at": stamp}).eq("id", record_id).execute().data
+    stamp = (marked[0].get("updated_at") if marked else None) or stamp  # as stored: see retry_record
     read_token = reading_jobs.start(background_tasks, "pages", user_id, record_id, [e["file_path"] for e in fresh],
                                     [e["content_type"] for e in fresh], stamp)
 

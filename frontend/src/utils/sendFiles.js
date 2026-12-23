@@ -55,5 +55,25 @@ export async function postFiles(url, files, details = {}, onUploadProgress) {
  * the result, and a document never asked for can be read again by hand.
  */
 export const startReading = (data) => {
-  if (data?.read_token) API.post('/read', { token: data.read_token }, { timeout: 300000 }).catch(() => {});
+  if (data?.read_token) ask(data.read_token);
 };
+
+// Tokens asked with and not answered yet, so that refreshing the page straight
+// after adding a document does not leave it unread. Each works once and only
+// for the person signed in, so asking twice does nothing.
+const KEY = 'mv_reading';
+const TOKEN_LIFE = 10 * 60 * 1000;
+const waiting = () => {
+  try { return JSON.parse(sessionStorage.getItem(KEY) || '[]').filter(w => Date.now() - w.at < TOKEN_LIFE); } catch (e) { return []; }
+};
+const keep = (list) => { try { sessionStorage.setItem(KEY, JSON.stringify(list)); } catch (e) { /* storage unavailable */ } };
+
+function ask(token) {
+  keep([...waiting().filter(w => w.token !== token), { token, at: Date.now() }]);
+  const answered = () => keep(waiting().filter(w => w.token !== token));
+  // No answer (the page closed, the connection dropped) leaves it to be asked again.
+  API.post('/read', { token }, { timeout: 300000 }).then(answered).catch(e => { if (e?.response) answered(); });
+}
+
+/** After a reload: ask again for anything that was not answered. */
+export const resumeReading = () => waiting().forEach(w => ask(w.token));

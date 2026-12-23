@@ -5,7 +5,7 @@ import { demoAskedForByLink, isDemo, setDemo } from './demo';
 import { clearSession, hasSession } from './session';
 import { buildDocGroups, drN, isPending, isUnchecked, recentVisits, timeOf } from './utils/format';
 import { validateFiles, describeRejections, uploadErrorMessage } from './utils/uploads';
-import { postFiles, startReading } from './utils/sendFiles';
+import { postFiles, resumeReading, startReading } from './utils/sendFiles';
 import useVisibleViewport from './hooks/useVisibleViewport';
 
 import AuthScreen from './components/auth/AuthScreen';
@@ -331,6 +331,8 @@ function MainApp({ onLogout }) {
         return [];
       });
   }, []);
+
+  useEffect(() => { if (!isDemo()) resumeReading(); }, []);
 
   // The backend sleeps when idle on a free tier and takes up to a minute to
   // wake. Say that, instead of letting it look like the app is broken.
