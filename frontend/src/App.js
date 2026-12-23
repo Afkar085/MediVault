@@ -26,6 +26,7 @@ const lazyScreens = {
   journey: () => import('./components/journey/HealthJourneyScreen'),
   search: () => import('./components/search/SearchPage'),
   summary: () => import('./components/summary/SummaryPage'),
+  labs: () => import('./components/labs/LabsPage'),
   profile: () => import('./components/profile/ProfilePage'),
   review: () => import('./components/review/ReviewPage'),
   record: () => import('./components/records/RecordModal'),
@@ -39,6 +40,7 @@ const VisitDetailPage = lazy(lazyScreens.visitDetail);
 const HealthJourneyScreen = lazy(lazyScreens.journey);
 const SearchPage = lazy(lazyScreens.search);
 const SummaryPage = lazy(lazyScreens.summary);
+const LabsPage = lazy(lazyScreens.labs);
 const ProfilePage = lazy(lazyScreens.profile);
 const ReviewPage = lazy(lazyScreens.review);
 const RecordModal = lazy(lazyScreens.record);
@@ -633,6 +635,7 @@ function MainApp({ onLogout }) {
       case 'journey': return <HealthJourneyScreen />;
       case 'review': return <ReviewPage />;
       case 'summary': return <SummaryPage />;
+      case 'labs': return <LabsPage key={sel?.id} />;
       // Old links and history entries still say 'family'. It is part of Profile now.
       case 'family': return <ProfilePage />;
       case 'profile': return <ProfilePage />;

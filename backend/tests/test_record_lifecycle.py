@@ -47,6 +47,7 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(importlib.import_module("app.api.v1.endpoints.records"), "Groq", dev_fakes.FakeGroq)
     monkeypatch.setattr(importlib.import_module("app.services.record_assembly"), "_bill_columns", None)
     monkeypatch.setattr(importlib.import_module("app.services.record_assembly"), "_checked_column", None)
+    monkeypatch.setattr(importlib.import_module("app.services.record_assembly"), "_lab_column", None)
     from app.limiter import limiter
     monkeypatch.setattr(limiter, "enabled", False)
 

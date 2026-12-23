@@ -53,6 +53,9 @@ const record = (id, profileId, when, fields) => ({
   ...fields,
 });
 
+// The values on the sample reports. Each matches the page drawn for it.
+const lab = (name, text, unit, low, high) => ({ name, text, unit, low, high, value: Number(text.replace(/,/g, '')) });
+
 const med = (id, name, dosage, frequency, duration) => ({ id, name, dosage, frequency, duration });
 
 const build = () => {
@@ -83,6 +86,17 @@ const build = () => {
     record('d5', 'demo-asha', 96, {
       document_category: 'lab_report', document_type: 'Lab Report', doctor_name: 'Dr. Anil Shetty',
       hospital_name: 'City Hospital', diagnosis: 'Complete blood count',
+      lab_results: [lab('Haemoglobin', '13.4', 'g/dL', 12, 15.5), lab('WBC count', '7,200', '/uL', 4000, 11000), lab('Platelets', '2.6', 'lakh/uL', 1.5, 4.5)],
+    }),
+    record('d9', 'demo-asha', 190, {
+      document_category: 'lab_report', document_type: 'Lab Report', doctor_name: 'Dr. Anil Shetty',
+      hospital_name: 'City Hospital', diagnosis: 'Complete blood count',
+      lab_results: [lab('Hb', '12.1', 'g/dL', 12, 15.5), lab('WBC count', '8,100', '/uL', 4000, 11000), lab('Platelets', '2.4', 'lakh/uL', 1.5, 4.5)],
+    }),
+    record('d10', 'demo-asha', 285, {
+      document_category: 'lab_report', document_type: 'Lab Report', doctor_name: 'Dr. Anil Shetty',
+      hospital_name: 'City Hospital', diagnosis: 'Complete blood count',
+      lab_results: [lab('Hemoglobin', '10.8', 'g/dL', 12, 15.5), lab('WBC count', '6,900', '/uL', 4000, 11000), lab('Platelets', '2.9', 'lakh/uL', 1.5, 4.5)],
     }),
     record('d6', 'demo-asha', 106, {
       document_category: 'bill', document_type: 'Bill', bill_title: 'City Hospital', bill_category: 'hospital',
@@ -95,6 +109,21 @@ const build = () => {
     record('d8', 'demo-amma', 6, {
       doctor_name: 'Dr. Suresh Pai', hospital_name: 'Heart Care Centre', specialty: 'Cardiology', diagnosis: 'Blood pressure review',
       medicines: [med('d8m1', 'Amlodipine 5 mg', '1 tablet', 'Morning', '30 days'), med('d8m2', 'Telmisartan 40 mg', '1 tablet', 'Night', '30 days')],
+    }),
+    record('d11', 'demo-amma', 6, {
+      document_category: 'lab_report', document_type: 'Lab Report', doctor_name: 'Dr. Suresh Pai',
+      hospital_name: 'Heart Care Centre', diagnosis: 'Diabetes check',
+      lab_results: [lab('HbA1c', '6.8', '%', 4, 5.6), lab('Fasting blood sugar', '118', 'mg/dL', 70, 100), lab('Creatinine', '0.9', 'mg/dL', 0.6, 1.1)],
+    }),
+    record('d12', 'demo-amma', 104, {
+      document_category: 'lab_report', document_type: 'Lab Report', doctor_name: 'Dr. Suresh Pai',
+      hospital_name: 'Heart Care Centre', diagnosis: 'Diabetes check',
+      lab_results: [lab('HbA1c', '7.4', '%', 4, 5.6), lab('Fasting blood sugar', '139', 'mg/dL', 70, 100), lab('Creatinine', '0.9', 'mg/dL', 0.6, 1.1)],
+    }),
+    record('d13', 'demo-amma', 201, {
+      document_category: 'lab_report', document_type: 'Lab Report', doctor_name: 'Dr. Suresh Pai',
+      hospital_name: 'Heart Care Centre', diagnosis: 'Diabetes check',
+      lab_results: [lab('HbA1c', '8.1', '%', 4, 5.6), lab('Fasting blood sugar', '162', 'mg/dL', 70, 100), lab('Creatinine', '1.0', 'mg/dL', 0.6, 1.1)],
     }),
   ];
   return { profiles, records };

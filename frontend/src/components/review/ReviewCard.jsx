@@ -5,6 +5,7 @@ import Modal from '../common/Modal';
 import Gallery from '../common/Gallery';
 import Icon from '../common/Icon';
 import { typeName } from '../common/Ledger';
+import LabResults, { labPayload } from '../labs/LabResults';
 import { dateVal, drN, fmt, getRecordFiles, thumbUrl } from '../../utils/format';
 
 /**
@@ -78,6 +79,9 @@ export default function ReviewCard({ record, onClose }) {
 
   const [form, setForm] = useState(startFields);
   const [meds, setMeds] = useState(startMeds);
+  const startLabs = useMemo(() => record.lab_results || [], [record]);
+  const [labs, setLabs] = useState(startLabs);
+  const [labOpen, setLabOpen] = useState(false);  // a result is being typed
   const [editing, setEditing] = useState(null);   // a field name, or a medicine index
   const [draft, setDraft] = useState(null);
   const [checks, setChecks] = useState({});        // medicine name -> result
@@ -88,7 +92,7 @@ export default function ReviewCard({ record, onClose }) {
 
   const files = getRecordFiles(record);
   const isBill = form.document_category === 'bill';
-  const dirty = !same(form, startFields) || !same(meds, startMeds) || confirmed.length > 0;
+  const dirty = !same(form, startFields) || !same(meds, startMeds) || !same(labs, startLabs) || confirmed.length > 0;
 
   // One request for every name not checked yet. A failure leaves them grey:
   // the card still works without the list.
@@ -165,6 +169,7 @@ export default function ReviewCard({ record, onClose }) {
       patch[k] = form[k];
     });
     if (!same(meds, startMeds)) patch.medicines = meds.filter(m => m.name.trim());
+    if (!same(labs, startLabs)) patch.lab_results = labPayload(labs);
     try {
       const r = await API.put('/profiles/' + profileId + '/records/' + record.id, patch);
       // Names the person vouched for are remembered, so they are green next
@@ -254,6 +259,14 @@ export default function ReviewCard({ record, onClose }) {
           ))}
         </section>
 
+        {form.document_category === 'lab_report' && 'lab_results' in record && (
+          <section className="rv-group" aria-label="Results">
+            <div className="rv-group-head"><h2 className="section-lbl">Results</h2></div>
+            <p className="lab-hint">Compare each number with the page. They go on the graphs.</p>
+            <LabResults results={labs} onChange={setLabs} onEditing={setLabOpen} />
+          </section>
+        )}
+
         {(meds.length > 0 || form.document_category === 'prescription' || form.document_category === 'discharge_summary') && (
           <section className="rv-group" aria-label="Medicines">
             <div className="rv-group-head">
@@ -324,7 +337,7 @@ export default function ReviewCard({ record, onClose }) {
       </div>
 
       <div className="sheet-actions">
-        <button className="btn btn-primary btn-block" onClick={save} disabled={saving}>
+        <button className="btn btn-primary btn-block" onClick={save} disabled={saving || labOpen}>
           {saving ? 'Saving…' : 'Save'}
         </button>
       </div>

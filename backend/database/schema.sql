@@ -57,6 +57,7 @@ CREATE TABLE records (
     bill_title          VARCHAR(200) NULL,
     bill_category       VARCHAR(100) NULL,
     bill_number         VARCHAR(100) NULL,
+    lab_results         JSONB        NULL,  -- migration 012
     created_at          TIMESTAMP    NOT NULL DEFAULT now(),
     updated_at          TIMESTAMP    NOT NULL DEFAULT now()
 );

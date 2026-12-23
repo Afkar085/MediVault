@@ -23,6 +23,8 @@ BILL_DETAIL_COLUMNS = "bill_title, bill_category, bill_number"
 FAILURE_REASON_COLUMN = "failure_reason"
 # Migration 010: when a person saved the review card. Optional in the same way.
 CHECKED_COLUMN = "checked_at"
+# Migration 012: the values on a lab report. Optional in the same way.
+LAB_COLUMN = "lab_results"
 
 _FILE_COLUMNS = "id, record_id, file_path, page_number, created_at"
 
@@ -31,6 +33,7 @@ _FILE_COLUMNS = "id, record_id, file_path, page_number, created_at"
 _bill_columns = None
 _failure_reason_column = None
 _checked_column = None
+_lab_column = None
 
 
 def has_bill_columns() -> bool:
@@ -93,6 +96,24 @@ def has_checked_column() -> bool:
     return _checked_column
 
 
+def has_lab_column() -> bool:
+    """Whether migration 012 (lab report values) has been applied."""
+    global _lab_column
+    if _lab_column is not None:
+        return _lab_column
+    try:
+        supabase.table("records").select(LAB_COLUMN).limit(1).execute()
+        _lab_column = True
+    except Exception as e:
+        message = str(e).lower()
+        if "does not exist" in message or "42703" in message or "column" in message:
+            _lab_column = False
+            logger.info("No lab_results column; apply migration 012 to store lab report values")
+        else:
+            return False
+    return _lab_column
+
+
 def record_columns() -> str:
     columns = BASE_RECORD_COLUMNS
     if has_bill_columns():
@@ -101,6 +122,8 @@ def record_columns() -> str:
         columns += ", " + FAILURE_REASON_COLUMN
     if has_checked_column():
         columns += ", " + CHECKED_COLUMN
+    if has_lab_column():
+        columns += ", " + LAB_COLUMN
     return columns
 
 

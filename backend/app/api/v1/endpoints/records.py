@@ -6,8 +6,9 @@ from app.database import supabase
 from app.services import summary_cache
 from app.services.record_assembly import (
     attach_files, attach_medicines, attach_related, fetch_owned_records, finish_records,
-    has_bill_columns, has_checked_column, record_columns,
+    has_bill_columns, has_checked_column, has_lab_column, record_columns,
 )
+from app.services.lab_results import number as lab_number
 from app.services.retrieval import select_context_records, vector_search
 from app.services import rag
 from app.services.rag import CONTEXT_RECORD_LIMIT, AnswerUnavailable
@@ -116,6 +117,10 @@ _MEDICINE_FIELDS = ("dosage", "frequency", "duration")
 def _medicine_label(m: dict) -> str:
     detail = " ".join(str(m.get(f)) for f in _MEDICINE_FIELDS if m.get(f))
     return f"{m.get('name')} ({detail})" if detail else str(m.get("name"))
+
+
+def _lab_label(r: dict) -> str:
+    return " ".join(str(r[k]) for k in ("name", "text", "unit") if r.get(k))
 
 
 def _replace_medicines(record_id: str, medicines_data: list, current: Optional[list] = None) -> tuple:
@@ -284,6 +289,7 @@ def update_record(profile_id: str, record_id: str, body: RecordUpdate, user_id: 
     data = body.model_dump(exclude_none=True)
     medicines_data = data.pop("medicines", None)
     checked = data.pop("checked", None)
+    lab_rows = data.pop("lab_results", None)
 
     # The bill detail columns come with migration 005. Until it is applied they
     # cannot be stored, and the client is told so instead of being shown
@@ -308,6 +314,20 @@ def update_record(profile_id: str, record_id: str, body: RecordUpdate, user_id: 
         }
         for field, new_val in data.items()
     ]
+
+    if lab_rows is not None and has_lab_column():
+        old_labs = existing.get("lab_results") or []
+        # The number is worked out from what the person typed, never sent.
+        new_labs = [{**{k: r.get(k) for k in ("name", "text", "unit", "low", "high")},
+                     "value": lab_number(r["text"])} for r in lab_rows]
+        if [_lab_label(r) for r in old_labs] != [_lab_label(r) for r in new_labs]:
+            data["lab_results"] = new_labs
+            edits.append({
+                "record_id": record_id,
+                "field_name": "lab_results",
+                "old_value": "; ".join(map(_lab_label, old_labs)) or None,
+                "new_value": "; ".join(map(_lab_label, new_labs)) or "none",
+            })
 
     # Medicines first: replacing them is the step that can fail half way (and
     # puts the old ones back if it does), so nothing else has been touched yet.

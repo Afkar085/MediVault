@@ -304,6 +304,35 @@ def _extract_or_nothing(text: str) -> dict:
         return {}
 
 
+def _read_lab_results(text: str):
+    """The test values in a lab report's text, or None if they could not be
+    read this time. Best-effort: the report is still
+    saved, and still shows its page, if they cannot be read."""
+    try:
+        from app.services.ai_extractor import extract_lab_rows
+        from app.services.lab_results import clean
+        rows = extract_lab_rows(text)
+        return None if rows is None else clean(rows)
+    except Exception as e:
+        logger.warning("Lab values not read: %s", type(e).__name__)
+        return None
+
+
+def _lab_update(category, text: str, existing=None) -> dict:
+    """{"lab_results": ...} to store, or {} when there is nothing to add."""
+    from app.services.lab_results import add_missing
+    from app.services.record_assembly import has_lab_column
+
+    if category != "lab_report" or not has_lab_column():
+        return {}
+    found = _read_lab_results(text)
+    if found is None:
+        return {}
+    merged = add_missing(existing or [], found)
+    # An empty list is stored too: it says "looked, there were none".
+    return {"lab_results": merged} if merged != existing else {}
+
+
 # ── why a record failed ─────────────────────────────────────────────────────
 #
 # "failed" alone told the person their document could not be read, whatever had
@@ -415,6 +444,7 @@ def process_ocr(record_id: str, file_entries: list, content_types: list):
                 pass
 
         merged = {**record, **update_data}
+        update_data.update(_lab_update(merged.get("document_category"), combined_text))
         if merged.get("doctor_name") and not record.get("visit_group"):
             vg = _compute_visit_group(record["profile_id"], merged["doctor_name"], merged.get("document_date") or "")
             if vg:
@@ -462,6 +492,8 @@ def reextract(record: dict) -> dict:
     record_id = record["id"]
     data = _extract(record["raw_ocr_text"])
     update_data = fields_to_fill(record, data)
+    category = record.get("document_category") or update_data.get("document_category")
+    update_data.update(_lab_update(category, record["raw_ocr_text"], record.get("lab_results")))
     new_rows = medicine_rows(record_id, data.get("medicines"), existing_medicine_keys(record_id))
     if new_rows:
         supabase.table("medicines").insert(new_rows).execute()
@@ -512,6 +544,8 @@ def process_added_pages(record_id: str, new_file_entries: list, content_types: l
             # unreadable handwritten copy and the new one is a clear printout).
             # Never overwrite details the record already has.
             update_data.update(fields_to_fill(record, data))
+            category = record.get("document_category") or update_data.get("document_category")
+            update_data.update(_lab_update(category, added_text, record.get("lab_results")))
 
             # Brand-level matching here: a second copy of the same prescription
             # lists "AZEE" where the first said "AZEE 500MG TABLET".

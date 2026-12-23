@@ -97,7 +97,7 @@ function Stats({ records, docGroups, navigate }) {
   const tiles = [
     { icon: 'stethoscope', label: 'Doctors', unit: 'doctor', n: Object.keys(docGroups).filter(k => k !== 'unassigned').length, go: () => navigate('doctors') },
     { icon: 'description', label: 'Prescriptions', unit: 'prescription', n: byCat('prescription'), go: () => navigate('search', { filter: 'Prescriptions' }) },
-    { icon: 'science', label: 'Lab reports', unit: 'lab report', n: byCat('lab_report'), go: () => navigate('search', { filter: 'Lab Reports' }) },
+    { icon: 'science', label: 'Lab reports', unit: 'lab report', n: byCat('lab_report'), go: () => navigate('labs') },
     { icon: 'receipt_long', label: 'Bills', unit: 'bill', n: byCat('bill'), go: () => navigate('search', { filter: 'Bills' }) },
     { icon: 'medication', label: 'Medicines', unit: 'medicine', n: uniqueMedicines(records).length, go: () => navigate('search', { filter: 'Medicines' }) },
   ];
