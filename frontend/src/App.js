@@ -5,6 +5,7 @@ import { demoAskedForByLink, isDemo, setDemo } from './demo';
 import { clearSession, hasSession } from './session';
 import { buildDocGroups, drN, isPending, isUnchecked, recentVisits, timeOf } from './utils/format';
 import { validateFiles, describeRejections, uploadErrorMessage } from './utils/uploads';
+import { postFiles, startReading } from './utils/sendFiles';
 import useVisibleViewport from './hooks/useVisibleViewport';
 
 import AuthScreen from './components/auth/AuthScreen';
@@ -68,13 +69,8 @@ export const AppContext = createContext(null);
 
 const POLL = 4000;
 
-// Files plus any non-empty details, as one multipart request. Uploads can be
-// several large photos on mobile data, hence the long timeout.
-const postFiles = (url, files, details = {}, onUploadProgress) => {
-  const fd = new FormData();
-  files.forEach(f => fd.append('files', f));
-  Object.entries(details).forEach(([k, v]) => { if (v) fd.append(k, v); });
-  return API.post(url, fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 180000, onUploadProgress });
+const savedMember = () => {
+  try { return localStorage.getItem('mv_member'); } catch (e) { return null; }
 };
 
 // The backend gives a background OCR job 10 minutes before declaring it failed.
@@ -136,6 +132,8 @@ function MainApp({ onLogout }) {
   // switching between family members, or coming Back to a screen, paints
   // immediately instead of showing a skeleton for a list we already have.
   const cachedRecordsRef = useRef(new Map());
+  // The first records request, sent before the member list has come back.
+  const earlyRef = useRef(null);
   // Records opened from outside the loaded list (a family-wide search result),
   // so the back/forward buttons can reopen them too.
   const openedRef = useRef({});
@@ -279,8 +277,11 @@ function MainApp({ onLogout }) {
   // Switching members fires a new request while the previous one may still be
   // in flight. Every reply is checked against the member selected *now*, so a
   // late response can never paint one person's records under another's name.
-  const loadRecs = useCallback((pid) =>
-    API.get('/profiles/' + pid + '/records')
+  const loadRecs = useCallback((pid) => {
+    // The very first load may already be on its way (see the effect below).
+    const early = earlyRef.current;
+    earlyRef.current = null;
+    return (early && early.pid === pid ? early.request : API.get('/profiles/' + pid + '/records'))
       .then(r => {
         const sorted = [...r.data].sort((a, b) => timeOf(b.created_at) - timeOf(a.created_at));
         // Cached whichever member is selected now, so switching back to one
@@ -315,9 +316,8 @@ function MainApp({ onLogout }) {
         setLoadError(true);
         setLoading(false);
         return [];
-      }),
-    []
-  );
+      });
+  }, []);
 
   // The backend sleeps when idle on a free tier and takes up to a minute to
   // wake. Say that, instead of letting it look like the app is broken.
@@ -328,13 +328,21 @@ function MainApp({ onLogout }) {
   }, []);
 
   useEffect(() => {
+    // Whoever was on screen last time is almost certainly who will be shown
+    // now, so their records are asked for at the same time as the list of
+    // members instead of after it. The server checks they are yours, and the
+    // answer is only used if that member is the one that gets selected.
+    const saved = savedMember();
+    if (saved && (isDemo() || !saved.startsWith('demo-'))) {
+      const request = API.get('/profiles/' + saved + '/records');
+      request.catch(() => {});  // handled where it is used, if it is used
+      earlyRef.current = { pid: saved, request };
+    }
     API.get('/profiles')
       .then(r => {
         setWaking(false);
         setProfiles(r.data);
         if (r.data.length > 0) {
-          let saved = null;
-          try { saved = localStorage.getItem('mv_member'); } catch (e) { /* storage unavailable */ }
           setSel(r.data.find(p => p.id === saved) || r.data[0]);
         } else setLoading(false);
       })
@@ -450,6 +458,7 @@ function MainApp({ onLogout }) {
   // background reader could overwrite, and which was lost if it failed.
   const sendUpload = useCallback(async (files, details, onProgress, profileId = sel?.id) => {
     const res = await postFiles('/upload/' + profileId, files, details, onProgress);
+    startReading(res.data);
     pollCountRef.current = 0;
     if (profileId !== sel?.id) return res.data;  // saved to someone else's file
     const list = await loadRecs(profileId);
@@ -524,6 +533,7 @@ function MainApp({ onLogout }) {
     setVisitUploading(true);
     try {
       const res = await postFiles('/profiles/' + sel.id + '/records/' + recordId + '/pages', accepted);
+      startReading(res.data);
       pollCountRef.current = 0;
       await loadRecs(sel.id);
       showToast(res.data.duplicate ? 'Those pages are already saved.' : 'Added to this record. Reading the new page…');
@@ -541,6 +551,7 @@ function MainApp({ onLogout }) {
     const pid = record.profile_id || sel?.id;
     try {
       const res = await API.post('/profiles/' + pid + '/records/' + record.id + '/retry');
+      startReading(res.data);
       setRecords(prev => prev.map(x => x.id === record.id ? { ...x, status: res.data.status } : x));
       pollCountRef.current = 0;
       showToast('Reading it again…');

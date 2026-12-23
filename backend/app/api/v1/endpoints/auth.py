@@ -5,7 +5,7 @@ from app.core import login_guard, sessions
 from app.core.security import hash_password, verify_password, create_access_token, DUMMY_HASH
 from app.core.dependencies import get_current_user
 from app.database import supabase
-from app.services.document_files import thumbnail_path
+from app.services.document_files import clear_abandoned, thumbnail_path
 from app.limiter import limiter
 
 router = APIRouter()
@@ -128,6 +128,8 @@ def delete_account(user_id: str = Depends(get_current_user)):
                 supabase.storage.from_("medical-records").remove(list(set(paths)))
             except Exception:
                 pass  # DB rows are removed below regardless; orphaned storage objects can be cleaned up manually
+
+    clear_abandoned(user_id, everything=True)
 
     # Every device this account was signed in on stops working immediately,
     # even if the row delete below were to fail partway.

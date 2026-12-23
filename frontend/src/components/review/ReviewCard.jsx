@@ -40,6 +40,7 @@ const DOT_LABEL = {
   amber: 'Close to a medicine in the list',
   red: 'Not in the medicine list',
   confirmed: 'You said this is right',
+  checking: 'Checking the medicine list',
   unchecked: 'Not checked against the list',
 };
 
@@ -290,7 +291,7 @@ export default function ReviewCard({ record, onClose }) {
               return (
                 <div key={i} className={'rv-med rv-med-' + status}>
                   <button className="rv-med-main" onClick={() => startMed(i)} aria-label={'Edit ' + (m.name || 'medicine')}>
-                    <Dot status={status === 'checking' ? 'unchecked' : status} />
+                    <Dot status={status} />
                     <span className="rv-med-text">
                       <b>{m.name || 'No name'}</b>
                       <small>{[m.dosage, m.frequency, m.duration].filter(Boolean).join(' · ') || 'Tap to add dose and days'}</small>

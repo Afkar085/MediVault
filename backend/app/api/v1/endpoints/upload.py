@@ -8,15 +8,17 @@ from datetime import date, timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
+from pydantic import BaseModel, Field
 
 from app.core.dependencies import get_current_user
 from app.database import supabase
 from app.limiter import AI_REREADS_PER_DAY, AI_UPLOADS_PER_DAY, limiter
 from app.logger import logger
 from app.services import document_files as files_svc
+from app.services import reading_jobs
 from app.services.document_files import UploadRejected
 from app.services.record_pipeline import (
-    DOCUMENT_CATEGORIES, EXTRACTED_FIELDS, now, process_added_pages, process_ocr, reextract,
+    DOCUMENT_CATEGORIES, EXTRACTED_FIELDS, now, reextract,
 )
 from app.services.storage import signed_url
 
@@ -56,9 +58,42 @@ def _assert_profile(profile_id: str, user_id: str) -> None:
         raise HTTPException(status_code=404, detail="Profile not found")
 
 
-async def _entries(files, user_id: str, profile_id: str) -> list:
+class WaitingFiles(BaseModel):
+    content_types: List[str] = Field(min_length=1, max_length=files_svc.MAX_FILES)
+
+
+@router.post("/uploads/slots")
+@limiter.limit("30/minute")
+def upload_slots(request: Request, body: WaitingFiles, user_id: str = Depends(get_current_user)):
+    """Somewhere to send large files straight to storage, past the server.
+
+    The app sends each file to its URL, then names them in the normal upload
+    request ("waiting"), where they get the same checks as any other file.
+    """
     try:
-        return await files_svc.prepare_entries(files, user_id, profile_id)
+        slots = files_svc.waiting_slots(user_id, body.content_types)
+    except UploadRejected as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    files_svc.clear_abandoned(user_id)
+    return {"slots": slots}
+
+
+class ReadRequest(BaseModel):
+    token: str = Field(max_length=8000)
+
+
+@router.post("/read")
+@limiter.limit("60/minute")
+def read_document(request: Request, body: ReadRequest, user_id: str = Depends(get_current_user)):
+    """Read a document while this request is open (see services.reading_jobs)."""
+    return {"started": reading_jobs.run(body.token, user_id)}
+
+
+async def _entries(files, user_id: str, profile_id: str, waiting: list = ()) -> list:
+    if not files and not waiting:
+        raise HTTPException(status_code=400, detail="Choose at least one file.")
+    try:
+        return await files_svc.prepare_entries(files, user_id, profile_id, waiting)
     except UploadRejected as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
@@ -89,18 +124,19 @@ async def upload_file(
     request: Request,
     profile_id: str,
     background_tasks: BackgroundTasks,
-    files: List[UploadFile] = File(...),
+    files: List[UploadFile] = File(default=[]),
+    waiting: List[str] = Form(default=[]),
     document_category: Optional[str] = Form(None),
     document_date: Optional[str] = Form(None),
     doctor_name: Optional[str] = Form(None),
     user_id: str = Depends(get_current_user),
 ):
     _assert_profile(profile_id, user_id)
-    if not files:
-        raise HTTPException(status_code=400, detail="Choose at least one file.")
     user_fields = _parse_upload_fields(document_category, document_date, doctor_name)
 
-    entries = await _entries(files, user_id, profile_id)
+    entries = await _entries(files, user_id, profile_id, waiting)
+    # Their bytes are in hand and will be stored under their own name.
+    background_tasks.add_task(files_svc.clear_waiting, waiting)
     paths = [e["file_path"] for e in entries]
 
     # Idempotency: these exact documents are already a record of this member.
@@ -116,13 +152,14 @@ async def upload_file(
 
     files_svc.store(entries)
 
+    stamp = now()
     try:
         result = supabase.table("records").insert({
             "profile_id": profile_id,
             "document_type": "Unknown",
             "status": "processing",
             "file_path": paths[0],
-            "updated_at": now(),
+            "updated_at": stamp,
             # Stored empty when the person did not pick a type, so the type the
             # reader works out can fill it. Leaving the column out let its
             # database default ('prescription') win, and every bill and report
@@ -161,8 +198,8 @@ async def upload_file(
         files_svc.discard(paths)
         raise HTTPException(status_code=502, detail=_NOT_SAVED) from e
 
-    background_tasks.add_task(process_ocr, record_id, [{"file_path": p} for p in paths],
-                              [e["content_type"] for e in entries])
+    read_token = reading_jobs.start(background_tasks, "new", user_id, record_id, paths,
+                                    [e["content_type"] for e in entries], stamp)
 
     return {
         "message": "File(s) uploaded. OCR processing in background.",
@@ -172,6 +209,7 @@ async def upload_file(
         "file_path": paths[0],
         "file_url": signed_url(paths[0]),
         "pages": len(paths),
+        "read_token": read_token,
     }
 
 
@@ -201,8 +239,9 @@ def retry_record(
     if not paths:
         raise HTTPException(status_code=409, detail="This record has no document to read. Upload it again.")
 
+    stamp = now()
     claimed = (
-        supabase.table("records").update({"status": "processing", "updated_at": now()})
+        supabase.table("records").update({"status": "processing", "updated_at": stamp})
         .eq("id", record_id).eq("profile_id", profile_id).eq("status", "failed").execute().data
     )
     if not claimed:
@@ -212,9 +251,9 @@ def retry_record(
             return {"record_id": record_id, "status": current, "started": False}
         raise HTTPException(status_code=409, detail="This document has already been read.")
 
-    background_tasks.add_task(process_ocr, record_id, [{"file_path": p} for p in paths],
-                              [files_svc.content_type_for_path(p) for p in paths])
-    return {"record_id": record_id, "status": "processing", "started": True}
+    read_token = reading_jobs.start(background_tasks, "new", user_id, record_id, paths,
+                                    [files_svc.content_type_for_path(p) for p in paths], stamp)
+    return {"record_id": record_id, "status": "processing", "started": True, "read_token": read_token}
 
 
 @router.post("/profiles/{profile_id}/records/{record_id}/reextract")
@@ -251,7 +290,8 @@ async def add_pages(
     profile_id: str,
     record_id: str,
     background_tasks: BackgroundTasks,
-    files: List[UploadFile] = File(...),
+    files: List[UploadFile] = File(default=[]),
+    waiting: List[str] = Form(default=[]),
     user_id: str = Depends(get_current_user),
 ):
     """Attach one or more documents to an EXISTING record as extra pages, instead
@@ -266,7 +306,9 @@ async def add_pages(
     if record.data[0].get("status") in ("processing", "extracting"):
         raise HTTPException(status_code=409, detail="This record is still being read. Try again in a moment.")
 
-    entries = await _entries(files, user_id, profile_id)
+    entries = await _entries(files, user_id, profile_id, waiting)
+    # Their bytes are in hand and will be stored under their own name.
+    background_tasks.add_task(files_svc.clear_waiting, waiting)
 
     # A page this member already has, on this record or another, is not added again.
     held = files_svc.records_holding([e["file_path"] for e in entries], profile_id)
@@ -291,13 +333,15 @@ async def add_pages(
         files_svc.discard([entry["file_path"] for entry in fresh])
         raise HTTPException(status_code=502, detail="The pages could not be added. Nothing was changed. Please try again.") from e
 
-    supabase.table("records").update({"status": "processing", "updated_at": now()}).eq("id", record_id).execute()
-    background_tasks.add_task(process_added_pages, record_id, [{"file_path": e["file_path"]} for e in fresh],
-                              [e["content_type"] for e in fresh])
+    stamp = now()
+    supabase.table("records").update({"status": "processing", "updated_at": stamp}).eq("id", record_id).execute()
+    read_token = reading_jobs.start(background_tasks, "pages", user_id, record_id, [e["file_path"] for e in fresh],
+                                    [e["content_type"] for e in fresh], stamp)
 
     return {
         "message": "Pages added. Reading them now.",
         "record_id": record_id,
         "pages_added": len(fresh),
         "duplicate": False,
+        "read_token": read_token,
     }

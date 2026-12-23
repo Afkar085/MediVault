@@ -19,6 +19,7 @@ Deliberately modest about it:
 Nothing here reads or writes a record. It only adds a derived file beside one
 that already exists, under the same per-user prefix.
 """
+import os
 import queue
 import threading
 
@@ -35,8 +36,9 @@ MAX_PER_REQUEST = 4
 QUEUE_SIZE = 64
 
 # Switched off in tests, which have no storage to read from and must not go
-# near the network. Production leaves it on.
-enabled = True
+# near the network. Also off on Vercel, where a thread does not outlive the
+# response: new pages get their small copy at upload time either way.
+enabled = not os.environ.get("VERCEL")
 
 _queue: "queue.Queue[str]" = queue.Queue(maxsize=QUEUE_SIZE)
 _seen: set = set()

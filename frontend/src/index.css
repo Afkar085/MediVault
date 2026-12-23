@@ -776,6 +776,9 @@ input[type=date].field-inp::-webkit-date-and-time-value { text-align: left; }
 .rv-dot-green, .rv-dot-confirmed { background: #12a26b; box-shadow: 0 0 0 3px rgba(18, 162, 107, 0.18), 0 0 10px 2px rgba(18, 162, 107, 0.55); }
 .rv-dot-amber { background: #f0a800; box-shadow: 0 0 0 3px rgba(240, 168, 0, 0.22), 0 0 12px 3px rgba(240, 168, 0, 0.65); animation: rvGlowAmber 1.6s ease-in-out infinite; }
 .rv-dot-red { background: #e0332b; box-shadow: 0 0 0 3px rgba(224, 51, 43, 0.2), 0 0 12px 3px rgba(224, 51, 43, 0.6); animation: rvGlowRed 1.6s ease-in-out infinite; }
+/* Looking the name up: a turning ring, so it does not read as "no answer". */
+.rv-dot-checking { background: transparent; border: 2px solid var(--line-strong); border-top-color: var(--navy-800); animation: rvChecking 0.8s linear infinite; }
+@keyframes rvChecking { to { transform: rotate(360deg); } }
 @keyframes rvGlowAmber {
   0%, 100% { box-shadow: 0 0 0 3px rgba(240, 168, 0, 0.22), 0 0 8px 2px rgba(240, 168, 0, 0.45); }
   50% { box-shadow: 0 0 0 5px rgba(240, 168, 0, 0.16), 0 0 16px 5px rgba(240, 168, 0, 0.75); }
@@ -784,7 +787,7 @@ input[type=date].field-inp::-webkit-date-and-time-value { text-align: left; }
   0%, 100% { box-shadow: 0 0 0 3px rgba(224, 51, 43, 0.2), 0 0 8px 2px rgba(224, 51, 43, 0.4); }
   50% { box-shadow: 0 0 0 5px rgba(224, 51, 43, 0.14), 0 0 16px 5px rgba(224, 51, 43, 0.7); }
 }
-@media (prefers-reduced-motion: reduce) { .rv-dot-amber, .rv-dot-red { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .rv-dot-amber, .rv-dot-red, .rv-dot-checking { animation: none; } }
 .rv-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 0 0 12px 24px; font-size: 14px; color: var(--ink-2); }
 .rv-med-amber .rv-hint > span { color: var(--warning); font-weight: 600; }
 .rv-med-red .rv-hint > span { color: var(--danger); font-weight: 600; }

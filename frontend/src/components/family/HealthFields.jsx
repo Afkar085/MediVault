@@ -100,9 +100,9 @@ export default function HealthFields({ value, onChange, showBloodGroup = false }
             <input className="field-inp" value={m.name} placeholder="Medicine, e.g. Glycomet GP 1" aria-label="Medicine name" maxLength={80}
               onChange={e => setMed(i, { name: e.target.value })} />
             <div className="hf-med-row">
-              <input className="field-inp" value={m.frequency} placeholder="When, e.g. 1-0-1" aria-label="When" maxLength={80}
+              <input className="field-inp" value={m.frequency} placeholder="When: 1-0-1" aria-label="When" maxLength={80}
                 onChange={e => setMed(i, { frequency: e.target.value })} />
-              <input className="field-inp" value={m.for_what} placeholder="For, e.g. sugar" aria-label="What it is for" maxLength={80}
+              <input className="field-inp" value={m.for_what} placeholder="For: sugar" aria-label="What it is for" maxLength={80}
                 onChange={e => setMed(i, { for_what: e.target.value })} />
               <button type="button" className="icon-btn" aria-label={'Remove ' + (m.name || 'medicine')}
                 onClick={() => set({ long_term_medicines: meds.filter((_, j) => j !== i) })}><Icon name="delete" size={18} /></button>

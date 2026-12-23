@@ -5,6 +5,12 @@ uploaded twice is recognisable instead of becoming a second record. Nothing here
 decides what a document *says*; that is record_pipeline.
 """
 import hashlib
+import re
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+
+from starlette.concurrency import run_in_threadpool
 
 from app.database import supabase
 from app.logger import logger
@@ -59,31 +65,124 @@ def content_type_for_path(file_path: str) -> str:
     return _TYPE_BY_EXTENSION.get(file_path.rsplit(".", 1)[-1].lower(), "")
 
 
+def check_type(content_type: str) -> None:
+    if content_type not in ALLOWED_TYPES:
+        raise UploadRejected(
+            f"Unsupported file type: {content_type}. Allowed: JPEG, PNG, WEBP, GIF, BMP, PDF"
+        )
+
+
+def check_contents(contents: bytes, content_type: str) -> None:
+    if len(contents) > MAX_SIZE:
+        raise UploadRejected("File too large. Max 10MB per file")
+    if not contents:
+        raise UploadRejected("That file is empty.")
+    if not content_matches_type(contents, content_type):
+        raise UploadRejected("File content does not match its declared type")
+
+
+def check_count(count: int) -> None:
+    if count > MAX_FILES:
+        raise UploadRejected(f"Too many files at once. Up to {MAX_FILES} pages per upload.")
+
+
 async def validate_uploads(files) -> list:
     """[(bytes, content_type)] for every file, or UploadRejected.
 
     Every file is checked before anything is stored, so a bad third file cannot
     leave the first two orphaned in the bucket.
     """
-    if len(files) > MAX_FILES:
-        raise UploadRejected(f"Too many files at once. Up to {MAX_FILES} pages per upload.")
+    check_count(len(files))
     checked = []
     for file in files:
-        if file.content_type not in ALLOWED_TYPES:
-            raise UploadRejected(
-                f"Unsupported file type: {file.content_type}. Allowed: JPEG, PNG, WEBP, GIF, BMP, PDF"
-            )
+        check_type(file.content_type)
         # Read at most one byte past the limit: an oversized file is refused
         # without ever being held in memory whole.
         contents = await file.read(MAX_SIZE + 1)
-        if len(contents) > MAX_SIZE:
-            raise UploadRejected("File too large. Max 10MB per file")
-        if not contents:
-            raise UploadRejected("That file is empty.")
-        if not content_matches_type(contents, file.content_type):
-            raise UploadRejected("File content does not match its declared type")
+        check_contents(contents, file.content_type)
         checked.append((contents, file.content_type))
     return checked
+
+
+# ── files the phone sent straight to storage ────────────────────────────────
+#
+# Some hosts refuse a request bigger than a few megabytes, and two phone photos
+# are more than that. So large uploads go from the phone straight to storage,
+# into a waiting area under the person's own prefix, and the app then names
+# them. They get exactly the same checks as a file sent through the server, on
+# the bytes themselves, before anything becomes a record.
+
+WAITING_FOLDER = "incoming"
+WAITING_MAX_AGE = timedelta(hours=24)
+
+
+def waiting_slots(user_id: str, content_types: list) -> list:
+    """Somewhere to put each file: [{path, url}], each URL good for one upload."""
+    check_count(len(content_types))
+    for content_type in content_types:
+        check_type(content_type)
+    paths = [f"{user_id}/{WAITING_FOLDER}/{uuid.uuid4()}.{_EXTENSION_BY_TYPE[t]}" for t in content_types]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        urls = pool.map(lambda p: supabase.storage.from_(BUCKET).create_signed_upload_url(p)["signed_url"], paths)
+        return [{"path": path, "url": url} for path, url in zip(paths, urls, strict=True)]
+
+
+def _is_waiting_path(path: str, user_id: str) -> bool:
+    extensions = "|".join(_TYPE_BY_EXTENSION)
+    return bool(re.fullmatch(rf"{re.escape(user_id)}/{WAITING_FOLDER}/[0-9a-f-]{{36}}\.({extensions})", path))
+
+
+def collect_waiting(paths: list, user_id: str) -> list:
+    """[(bytes, content_type)] for files sent straight to storage."""
+    check_count(len(paths))
+    for path in paths:
+        if not _is_waiting_path(path, user_id):
+            raise UploadRejected("Those files could not be found. Please add them again.")
+
+    def fetch(path):
+        try:
+            return supabase.storage.from_(BUCKET).download(path)
+        except Exception as e:
+            raise UploadRejected("Those files could not be found. Please add them again.") from e
+
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            pages = list(zip(pool.map(fetch, paths), map(content_type_for_path, paths), strict=True))
+        for contents, content_type in pages:
+            check_contents(contents, content_type)
+        return pages
+    except UploadRejected:
+        clear_waiting(paths)
+        raise
+
+
+def clear_waiting(paths: list) -> None:
+    if not paths:
+        return
+    try:
+        supabase.storage.from_(BUCKET).remove(list(paths))
+    except Exception as e:
+        logger.info("Could not clear %d waiting file(s): %s", len(paths), type(e).__name__)
+
+
+def clear_abandoned(user_id: str, everything: bool = False) -> None:
+    """Remove files that were sent but never named (the app was closed).
+
+    They are medical documents, so they are not left lying around. Best-effort.
+    """
+    folder = f"{user_id}/{WAITING_FOLDER}"
+    try:
+        listed = supabase.storage.from_(BUCKET).list(folder) or []
+        cutoff = datetime.now(timezone.utc) - WAITING_MAX_AGE
+        old = [
+            f"{folder}/{item['name']}" for item in listed
+            if item.get("name") and (everything or (
+                item.get("created_at")
+                and datetime.fromisoformat(item["created_at"].replace("Z", "+00:00")) < cutoff))
+        ]
+        clear_waiting(old)
+    except Exception as e:
+        logger.info("Could not look for abandoned uploads: %s", type(e).__name__)
 
 
 def content_path(user_id: str, profile_id: str, contents: bytes, content_type: str) -> str:
@@ -98,10 +197,19 @@ def content_path(user_id: str, profile_id: str, contents: bytes, content_type: s
     return f"{user_id}/{profile_id}/{digest}.{_EXTENSION_BY_TYPE[content_type]}"
 
 
-async def prepare_entries(files, user_id: str, profile_id: str) -> list:
-    """Validated pages as storage entries, each page once even if picked twice."""
+async def prepare_entries(files, user_id: str, profile_id: str, waiting: list = ()) -> list:
+    """Validated pages as storage entries, each page once even if picked twice.
+
+    Pages come either in the request (files) or by name, having been sent
+    straight to storage (waiting).
+    """
+    if waiting:
+        # Downloads block, so they run off the event loop.
+        checked = await run_in_threadpool(collect_waiting, list(waiting), user_id)
+    else:
+        checked = await validate_uploads(files)
     entries = []
-    for contents, content_type in await validate_uploads(files):
+    for contents, content_type in checked:
         path = content_path(user_id, profile_id, contents, content_type)
         if any(e["file_path"] == path for e in entries):
             continue  # the same page picked twice in one upload

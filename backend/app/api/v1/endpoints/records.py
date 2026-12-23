@@ -5,7 +5,8 @@ from app.core.dependencies import get_current_user
 from app.database import supabase
 from app.services import summary_cache
 from app.services.record_assembly import (
-    attach_files, attach_medicines, attach_related, has_bill_columns, has_checked_column, record_columns,
+    attach_files, attach_medicines, attach_related, fetch_owned_records, finish_records,
+    has_bill_columns, has_checked_column, record_columns,
 )
 from app.services.retrieval import select_context_records, vector_search
 from app.services import rag
@@ -117,7 +118,7 @@ def _medicine_label(m: dict) -> str:
     return f"{m.get('name')} ({detail})" if detail else str(m.get("name"))
 
 
-def _replace_medicines(record_id: str, medicines_data: list) -> tuple:
+def _replace_medicines(record_id: str, medicines_data: list, current: Optional[list] = None) -> tuple:
     """Swap a record's medicines for a new set, without a window where it has none.
 
     There is no transaction available through the REST client, so the delete and
@@ -146,14 +147,12 @@ def _replace_medicines(record_id: str, medicines_data: list) -> tuple:
         seen.add(key)
         new_rows.append(row)
 
-    previous = (
-        supabase.table("medicines")
-        .select("name, dosage, frequency, duration")
-        .eq("record_id", record_id)
-        .execute()
-        .data
-        or []
-    )
+    if current is None:
+        current = (
+            supabase.table("medicines").select("name, dosage, frequency, duration")
+            .eq("record_id", record_id).execute().data or []
+        )
+    previous = [{f: m.get(f) for f in ("name",) + _MEDICINE_FIELDS} for m in current]
     before = [_medicine_label(m) for m in previous]
     after = [_medicine_label(m) for m in new_rows]
 
@@ -188,19 +187,49 @@ def _assert_profile_owned(profile_id: str, user_id: str):
         raise HTTPException(status_code=404, detail="Profile not found")
 
 
+def _is_stuck(record: dict) -> bool:
+    """Whether a record has been "being read" for longer than reading can take."""
+    if record.get("status") not in _PENDING_STATUSES:
+        return False
+    try:
+        updated = datetime.fromisoformat(str(record.get("updated_at")))
+    except ValueError:
+        return False
+    if updated.tzinfo is None:
+        updated = updated.replace(tzinfo=timezone.utc)
+    return updated < datetime.now(timezone.utc) - PROCESSING_TIMEOUT
+
+
+def _fail_stuck(profile_id: str, records: list) -> list:
+    """Declare records that will never finish failed, only when there are any.
+
+    The sweep was an UPDATE before every list. The rows just fetched already say
+    whether anything is stuck, so in the normal case it costs nothing.
+    """
+    stuck = [r for r in records if _is_stuck(r)]
+    if stuck:
+        _expire_stuck_processing(profile_id, force=True)
+        for record in stuck:
+            record["status"] = "failed"
+    return records
+
+
 @router.get("/{profile_id}/records", response_model=None)
 def get_records(
     profile_id: str,
     document_category: Optional[str] = Query(None),
     user_id: str = Depends(get_current_user),
 ):
-    _assert_profile_owned(profile_id, user_id)
-    _expire_stuck_processing(profile_id)
+    rows = fetch_owned_records(profile_id, user_id, _list_columns(), category=document_category)
+    if rows:
+        return finish_records(_fail_stuck(profile_id, rows))
+    _assert_profile_owned(profile_id, user_id)  # no records, or not theirs?
+    if rows is not None:
+        return []
     query = supabase.table("records").select(_list_columns()).eq("profile_id", profile_id).order("created_at", desc=True)
     if document_category:
         query = query.eq("document_category", document_category)
-    result = query.execute()
-    return attach_related(result.data)
+    return attach_related(_fail_stuck(profile_id, query.execute().data))
 
 
 @router.get("/{profile_id}/records/status", response_model=None)
@@ -208,22 +237,41 @@ def get_record_statuses(profile_id: str, user_id: str = Depends(get_current_user
     """Only id, status and updated_at for each of this member's records.
 
     This is what the client polls while a document is being read. The full list
-    costs three queries plus signing every page's URL; this is one narrow query,
-    and the client fetches the full list only when something actually changed.
+    signs every page's URL; this is one narrow query, and the client fetches
+    the full list only when something actually changed.
     """
-    _assert_profile_owned(profile_id, user_id)
-    _expire_stuck_processing(profile_id)
-    rows = supabase.table("records").select("id, status, updated_at").eq("profile_id", profile_id).execute()
-    return rows.data or []
+    try:
+        rows = (
+            supabase.table("records").select("id, status, updated_at, profiles!inner(user_id)")
+            .eq("profile_id", profile_id).eq("profiles.user_id", user_id).execute().data or []
+        )
+    except Exception as e:
+        logger.warning("Joined status query unavailable: %s", str(e)[:200])
+        _assert_profile_owned(profile_id, user_id)
+        rows = supabase.table("records").select("id, status, updated_at").eq("profile_id", profile_id).execute().data or []
+    if not rows:
+        _assert_profile_owned(profile_id, user_id)
+    for row in rows:
+        row.pop("profiles", None)
+    return _fail_stuck(profile_id, rows)
+
+
+def _owned_record(profile_id: str, user_id: str, record_id: str) -> dict:
+    """One record with everything on it, or a 404 if it is not theirs."""
+    rows = fetch_owned_records(profile_id, user_id, _detail_columns(), record_id=record_id)
+    if rows is None:
+        _assert_profile_owned(profile_id, user_id)
+        rows = supabase.table("records").select(_detail_columns()).eq("id", record_id).eq("profile_id", profile_id).execute().data
+        if rows:
+            return attach_related(rows)[0]
+    if not rows:
+        raise HTTPException(status_code=404, detail="Record not found")
+    return finish_records(rows)[0]
 
 
 @router.get("/{profile_id}/records/{record_id}", response_model=None)
 def get_record(profile_id: str, record_id: str, user_id: str = Depends(get_current_user)):
-    _assert_profile_owned(profile_id, user_id)
-    result = supabase.table("records").select(_detail_columns()).eq("id", record_id).eq("profile_id", profile_id).execute()
-    if not result.data:
-        raise HTTPException(status_code=404, detail="Record not found")
-    return attach_related(result.data)[0]
+    return _owned_record(profile_id, user_id, record_id)
 
 
 _BILL_DETAIL_FIELDS = ("bill_category", "bill_title", "bill_number")
@@ -231,12 +279,7 @@ _BILL_DETAIL_FIELDS = ("bill_category", "bill_title", "bill_number")
 
 @router.put("/{profile_id}/records/{record_id}", response_model=None)
 def update_record(profile_id: str, record_id: str, body: RecordUpdate, user_id: str = Depends(get_current_user)):
-    _assert_profile_owned(profile_id, user_id)
-
-    existing_result = supabase.table("records").select(_detail_columns()).eq("id", record_id).eq("profile_id", profile_id).execute()
-    if not existing_result.data:
-        raise HTTPException(status_code=404, detail="Record not found")
-    existing = existing_result.data[0]
+    existing = _owned_record(profile_id, user_id, record_id)
 
     data = body.model_dump(exclude_none=True)
     medicines_data = data.pop("medicines", None)
@@ -266,16 +309,10 @@ def update_record(profile_id: str, record_id: str, body: RecordUpdate, user_id: 
         for field, new_val in data.items()
     ]
 
-    if data:
-        result = (
-            supabase.table("records").update({**data, "updated_at": _now()})
-            .eq("id", record_id).eq("profile_id", profile_id).execute()
-        )
-        if not result.data:
-            raise HTTPException(status_code=404, detail="Record not found")
-
+    # Medicines first: replacing them is the step that can fail half way (and
+    # puts the old ones back if it does), so nothing else has been touched yet.
     if medicines_data is not None:
-        before, after = _replace_medicines(record_id, medicines_data)
+        before, after = _replace_medicines(record_id, medicines_data, existing.get("medicines"))
         if before != after:
             edits.append({
                 "record_id": record_id,
@@ -283,13 +320,21 @@ def update_record(profile_id: str, record_id: str, body: RecordUpdate, user_id: 
                 "old_value": "; ".join(before) or None,
                 "new_value": "; ".join(after) or "none",
             })
-            if not data:
-                supabase.table("records").update({"updated_at": _now()}).eq("id", record_id).execute()
 
-    # Saving the review card marks the record checked. After the edits above,
-    # so a save that failed part way never claims the record was checked.
+    # Then everything on the record itself in one write. "Checked" goes with
+    # it, so a save that failed never claims the record was checked.
+    patch = dict(data)
     if checked and has_checked_column():
-        supabase.table("records").update({"checked_at": _now()}).eq("id", record_id).eq("profile_id", profile_id).execute()
+        patch["checked_at"] = _now()
+    if data or edits:
+        patch["updated_at"] = _now()
+    if patch:
+        result = (
+            supabase.table("records").update(patch)
+            .eq("id", record_id).eq("profile_id", profile_id).execute()
+        )
+        if not result.data:
+            raise HTTPException(status_code=404, detail="Record not found")
 
     # History is written after the change it describes has landed, so it can
     # never claim an edit that failed. Losing a history row must not undo a save.
@@ -299,10 +344,7 @@ def update_record(profile_id: str, record_id: str, body: RecordUpdate, user_id: 
         except Exception as e:
             logger.warning("Could not record edit history for %s: %s", record_id, e)
 
-    result = supabase.table("records").select(_detail_columns()).eq("id", record_id).eq("profile_id", profile_id).execute()
-    if not result.data:
-        raise HTTPException(status_code=404, detail="Record not found")
-    record = attach_related(result.data)[0]
+    record = _owned_record(profile_id, user_id, record_id)
     if unsaved_fields:
         record["unsaved_fields"] = unsaved_fields
     return record

@@ -69,6 +69,10 @@ app.add_middleware(
     # Only what the frontend actually sends.
     allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
+    # The browser asks permission before each request to another site. It may
+    # remember the answer; ten minutes (the default) meant asking again, across
+    # an ocean, most times the app was opened. Two hours is Chrome's maximum.
+    max_age=7200,
 )
 
 # A request larger than the most an upload may be is refused before its body is

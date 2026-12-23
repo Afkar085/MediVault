@@ -24,6 +24,8 @@ FAILURE_REASON_COLUMN = "failure_reason"
 # Migration 010: when a person saved the review card. Optional in the same way.
 CHECKED_COLUMN = "checked_at"
 
+_FILE_COLUMNS = "id, record_id, file_path, page_number, created_at"
+
 # None = not known yet. Only a definite "column does not exist" answer is
 # remembered; a network error is not a reason to stop asking.
 _bill_columns = None
@@ -136,27 +138,32 @@ def attach_medicines(records: list) -> list:
     return records
 
 
+def _file_rows(record_ids: list) -> list:
+    return (
+        supabase.table("record_files")
+        .select(_FILE_COLUMNS)
+        .in_("record_id", record_ids)
+        .order("page_number")
+        .execute()
+        .data or []
+    )
+
+
 def attach_files(records: list) -> list:
-    """Attach each record's pages with short-lived signed URLs.
+    """Attach each record's pages with short-lived signed URLs."""
+    if not records:
+        return records
+    return _attach_file_rows(records, _file_rows([r["id"] for r in records]))
+
+
+def _attach_file_rows(records: list, file_rows: list) -> list:
+    """Sign the pages already fetched and put them on their records.
 
     Every path is signed in a single batch request; signing them one at a time
     cost one HTTPS round-trip per page and dominated list latency.
     """
-    if not records:
-        return records
-    record_ids = [r["id"] for r in records]
-    result = (
-        supabase.table("record_files")
-        .select("id, record_id, file_path, page_number, created_at")
-        .in_("record_id", record_ids)
-        .order("page_number")
-        .execute()
-    )
-
-    paths = [f["file_path"] for f in result.data if f.get("file_path")]
+    paths = [f["file_path"] for f in file_rows if f.get("file_path")]
     paths += [r["file_path"] for r in records if r.get("file_path")]
-
-    url_by_path = signed_urls(paths)
 
     # Lists show each page at about forty pixels across; they used the stored
     # original, which on a phone meant downloading megabytes to draw a
@@ -165,7 +172,14 @@ def attach_files(records: list) -> list:
     # and putting them in with the originals made one bad batch fall back to
     # signing every object one at a time, which took a 2 second record list
     # to 27 seconds. A page with no small copy falls back to the original.
-    thumb_urls = signed_urls_if_present([thumbnail_path(p) for p in paths])
+    # The two batches do not depend on each other, so they go out together.
+    if paths:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            originals = pool.submit(signed_urls, paths)
+            thumbnails = pool.submit(signed_urls_if_present, [thumbnail_path(p) for p in paths])
+            url_by_path, thumb_urls = originals.result(), thumbnails.result()
+    else:
+        url_by_path, thumb_urls = {}, {}
 
     def thumb_for(path):
         if not path:
@@ -186,7 +200,7 @@ def attach_files(records: list) -> list:
             logger.info("Could not queue thumbnail backfill: %s", type(e).__name__)
 
     by_record: dict = {}
-    for file_row in result.data:
+    for file_row in file_rows:
         file_row["file_url"] = url_by_path.get(file_row.get("file_path"))
         file_row["thumb_url"] = thumb_for(file_row.get("file_path"))
         by_record.setdefault(file_row["record_id"], []).append(file_row)
@@ -195,3 +209,50 @@ def attach_files(records: list) -> list:
         record["file_url"] = url_by_path.get(record.get("file_path"))
         record["thumb_url"] = thumb_for(record.get("file_path"))
     return records
+
+
+# ── everything in one query ─────────────────────────────────────────────────
+
+def fetch_owned_records(profile_id: str, user_id: str, columns: str,
+                        record_id: str = None, category: str = None):
+    """A member's records with their medicines and pages, in ONE database call.
+
+    This used to be four calls one after another: does this member belong to
+    you, the records, their medicines, their pages. The server and the database
+    are on different continents, so each cost about 200 ms before any work was
+    done. The database can join them itself.
+
+    Ownership is part of the query (profiles!inner with the caller's id), so a
+    record that is not yours is simply not returned. An empty list therefore
+    means "no records" OR "not your member": the caller tells them apart.
+
+    Returns records with "medicines" and raw "_files" still to be signed by
+    finish_records, or None if the joined query could not be run, in which case
+    the caller uses the separate queries.
+    """
+    try:
+        query = (
+            supabase.table("records")
+            .select(f"{columns}, profiles!inner(user_id), medicines(*), record_files({_FILE_COLUMNS})")
+            .eq("profile_id", profile_id)
+            .eq("profiles.user_id", user_id)
+        )
+        if record_id:
+            query = query.eq("id", record_id)
+        if category:
+            query = query.eq("document_category", category)
+        rows = query.order("created_at", desc=True).execute().data or []
+    except Exception as e:
+        logger.warning("Joined records query unavailable, using separate ones: %s", str(e)[:200])
+        return None
+    for row in rows:
+        row.pop("profiles", None)
+        row["medicines"] = row.get("medicines") or []
+        row["_files"] = sorted(row.pop("record_files", None) or [], key=lambda f: f.get("page_number") or 0)
+    return rows
+
+
+def finish_records(records: list) -> list:
+    """Sign the pages of records that came from fetch_owned_records."""
+    file_rows = [f for r in records for f in r.pop("_files", [])]
+    return _attach_file_rows(records, file_rows) if records else records
