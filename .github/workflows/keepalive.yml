@@ -1,21 +1,15 @@
 name: Keep backend awake
 
-# Two things go to sleep on the free plans, and this keeps both awake:
+# A backup for the scheduled job inside Supabase (keep-medivault-awake), which
+# does this every 10 minutes. GitHub delays this schedule a lot: every few
+# hours in practice. Each run reads the database once through /health/db:
 #
-# 1. The Render server sleeps after 15 minutes with no requests. Every run below
-#    sends one, and retries through a cold start instead of failing the moment
-#    the first request is slow (why the old external cron kept disabling itself).
-# 2. The Supabase database is paused after a week with too little database
-#    activity. /health never touched the database, so it slept anyway.
-#    /health/db does one real read, so every run counts as activity. If the
-#    database is paused or down the run fails, and GitHub emails you.
+# 1. Supabase pauses a free project after a week with too little database
+#    activity. A real read counts as activity.
+# 2. If the API or the database is down the run fails, and GitHub emails you.
 #
 # GitHub also turns off scheduled workflows in a public repo after 60 days with
-# no commits. The weekly job re-enables this workflow through the API, which
-# resets that clock, so it keeps running in a quiet month.
-#
-# Public repo, so Actions minutes are free. GitHub can delay a schedule under
-# load, so we run every 10 min to stay inside the 15-min sleep window.
+# no commits. The weekly job re-enables this workflow through the API.
 
 on:
   schedule:
@@ -42,7 +36,7 @@ jobs:
             --retry 4 \
             --retry-delay 20 \
             --retry-all-errors \
-            https://medivault-lp0g.onrender.com/health/db
+            https://medi-vault-evyu.vercel.app/health/db
           echo
           echo "Server and database are awake."
 
