@@ -95,10 +95,35 @@ def test_a_rotated_token_keeps_its_family(store):
     assert len({r["family_id"] for r in store.rows}) == 1
 
 
+def _minutes_ago(store, minutes):
+    for row in store.rows:
+        if row["used_at"]:
+            row["used_at"] = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+
+
 def test_a_spent_token_is_refused(store):
     raw = sessions.issue("user-1")
     sessions.rotate(raw)
+    _minutes_ago(store, 2)
     assert sessions.rotate(raw) is None
+
+
+def test_two_tabs_renewing_at_once_both_stay_signed_in(store):
+    """Or one tab whose answer was lost on the way back, and asks again."""
+    raw = sessions.issue("user-1")
+    _, first = sessions.rotate(raw)
+    _, second = sessions.rotate(raw)
+    assert first != second
+    assert sessions.rotate(first) and sessions.rotate(second)
+    assert not any(r["revoked_at"] for r in store.rows)
+
+
+def test_the_minute_is_counted_from_the_first_use(store):
+    raw = sessions.issue("user-1")
+    sessions.rotate(raw)
+    first_used = store.rows[0]["used_at"]
+    sessions.rotate(raw)
+    assert store.rows[0]["used_at"] == first_used
 
 
 def test_replaying_a_spent_token_revokes_the_whole_session(store):
@@ -106,6 +131,7 @@ def test_replaying_a_spent_token_revokes_the_whole_session(store):
     session that token came from must end, on every device it reached."""
     raw = sessions.issue("user-1")
     _, live = sessions.rotate(raw)
+    _minutes_ago(store, 2)
 
     sessions.rotate(raw)  # the replay
 
@@ -117,6 +143,7 @@ def test_another_users_session_survives_a_replay(store):
     other = sessions.issue("user-2")
     raw = sessions.issue("user-1")
     sessions.rotate(raw)
+    _minutes_ago(store, 2)
     sessions.rotate(raw)  # replay on user-1's family only
 
     assert sessions.rotate(other) is not None
@@ -155,13 +182,18 @@ def test_an_unknown_token_is_simply_not_a_session(store):
     assert sessions.rotate("") is None
 
 
-def test_an_unreachable_store_fails_closed_rather_than_erroring(monkeypatch):
+def test_an_unreachable_store_is_not_taken_for_a_no(monkeypatch):
     class _Broken:
         def table(self, _name):
             raise RuntimeError("database unreachable")
 
     monkeypatch.setattr(sessions, "supabase", _Broken())
     assert sessions.issue("user-1") is None
-    assert sessions.rotate("anything") is None
+    with pytest.raises(sessions.StoreUnavailable):
+        sessions.rotate("anything")
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    assert TestClient(app).post("/api/v1/auth/refresh", json={"refresh_token": "x" * 40}).status_code == 503
     sessions.revoke("anything")      # must not raise
     sessions.revoke_all("user-1")    # must not raise

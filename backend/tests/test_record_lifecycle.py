@@ -30,7 +30,7 @@ _DB_MODULES = [
     "app.api.v1.endpoints.records", "app.api.v1.endpoints.search",
     "app.api.v1.endpoints.auth", "app.api.v1.endpoints.profile", "app.api.v1.endpoints.assistant",
     "app.services.reading_jobs", "app.services.visits", "app.services.storage", "app.services.record_assembly", "app.services.passages",
-    "app.services.retrieval", "app.services.agent_tools",
+    "app.services.retrieval", "app.services.agent_tools", "app.core.sessions",
 ]
 _MODEL_MODULES = ["app.services.ocr", "app.services.ai_extractor", "app.services.rag", "app.services.agent"]
 

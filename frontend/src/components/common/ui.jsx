@@ -21,21 +21,6 @@ export function PageHeader({ title, sub, onBack, action }) {
   );
 }
 
-const BANNER_ICON = { info: 'info', warning: 'schedule', error: 'error', success: 'check_circle' };
-
-/** A one-line status with an optional action. Tone is info | warning | error | success. */
-export function Banner({ tone = 'info', icon, children, action, onAction, busy, role }) {
-  return (
-    <div className={'banner banner-' + tone} role={role || (tone === 'error' ? 'alert' : 'status')}>
-      {busy ? <span className="spinner spinner-sm" aria-hidden="true" /> : <Icon name={icon || BANNER_ICON[tone]} size={18} />}
-      <div className="banner-text">{children}</div>
-      {action && (
-        <button className="banner-action" onClick={onAction}>{action}</button>
-      )}
-    </div>
-  );
-}
-
 const STATUS = {
   done: { label: 'Saved', tone: 'success' },
   processing: { label: 'Reading…', tone: 'warning' },
@@ -55,6 +40,25 @@ export function EmptyState({ icon, title, children, action }) {
       <div className="empty-title">{title}</div>
       {children && <div className="empty-sub">{children}</div>}
       {action && <div className="empty-action">{action}</div>}
+    </div>
+  );
+}
+
+export function CannotLoad({ onRetry }) {
+  return (
+    <EmptyState icon="cloud_off" title="Couldn't load these records"
+      action={<button className="btn btn-primary" onClick={onRetry}>Try again</button>}>
+      Check your connection. Nothing was lost.
+    </EmptyState>
+  );
+}
+
+export function LoadingPage() {
+  return (
+    <div className="page-loading" aria-busy="true" aria-label="Loading records">
+      <div className="skeleton" style={{ width: '55%', height: 28 }} />
+      <div className="skeleton-grid">{Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton" style={{ height: 92 }} />)}</div>
+      {Array.from({ length: 3 }, (_, i) => <div key={i} className="skeleton" style={{ height: 56, marginTop: 12 }} />)}
     </div>
   );
 }

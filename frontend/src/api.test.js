@@ -1,4 +1,4 @@
-import API, { setSessionExpiredHandler } from './api';
+import API, { refreshClient, setSessionExpiredHandler } from './api';
 
 // Reach the interceptor's rejection handler directly: it decides whether a 401
 // means "your session ended" or "those credentials are wrong", and getting that
@@ -148,4 +148,34 @@ test('any answer from the server, even an error, clears the waking banner', asyn
   setServerAwakeHandler(onAwake);
   await respond(500, '/profiles');
   expect(onAwake).toHaveBeenCalled();
+});
+
+describe('renewing the session', () => {
+  const renewAdapter = refreshClient.defaults.adapter;
+  afterEach(() => { refreshClient.defaults.adapter = renewAdapter; });
+  const fail = (status, before = () => {}) => {
+    refreshClient.defaults.adapter = (config) => { before(); return Promise.reject({ config, response: { status } }); };
+  };
+
+  test.each([429, 500, 503])('a %i is not a "no": the session is kept', async (status) => {
+    const onExpired = jest.fn();
+    setSessionExpiredHandler(onExpired);
+    localStorage.setItem('mv_refresh', 'r1');
+    fail(status);
+    await respond(401, '/profiles');
+    expect(onExpired).not.toHaveBeenCalled();
+    expect(localStorage.getItem('mv_refresh')).toBe('r1');
+  });
+
+  test('another tab renewed first: its session is used instead of signing out', async () => {
+    const onExpired = jest.fn();
+    setSessionExpiredHandler(onExpired);
+    localStorage.setItem('mv_refresh', 'r1');
+    fail(401, () => { localStorage.setItem('mv_refresh', 'r2'); localStorage.setItem('token', 'newer'); });
+    let sent = null;
+    API.defaults.adapter = (config) => { sent = config.headers.Authorization; return Promise.resolve({ data: [], status: 200, config, headers: {} }); };
+    await respond(401, '/profiles');
+    expect(onExpired).not.toHaveBeenCalled();
+    expect(sent).toBe('Bearer newer');
+  });
 });

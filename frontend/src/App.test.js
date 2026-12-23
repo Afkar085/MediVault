@@ -194,3 +194,21 @@ test('an early answer for a member who is gone is never shown', async () => {
   render(<App />);
   expect((await screen.findAllByText('Dr. Alice Doc')).length).toBeGreaterThan(0);
 });
+
+test('with no connection no screen says there is nothing here, and it recovers by itself', async () => {
+  window.history.replaceState({ kind: 'page', page: 'journey', params: {} }, '');
+  let online = false;
+  API.get.mockImplementation((url) => {
+    if (!online) return Promise.reject(new Error('network down'));
+    if (url === '/profiles') return Promise.resolve({ data: [ALICE] });
+    if (url === '/profiles/p-alice/records') return Promise.resolve({ data: [record('r-alice', 'Alice Doc')] });
+    return Promise.resolve({ data: [] });
+  });
+  render(<App />);
+  expect(await screen.findByText(/nothing was lost/i)).toBeInTheDocument();
+  expect(screen.queryByText(/no visits yet|add a family member/i)).toBeNull();
+  online = true;
+  await act(async () => { window.dispatchEvent(new Event('online')); });
+  expect((await screen.findAllByText('Dr. Alice Doc')).length).toBeGreaterThan(0);
+  window.history.replaceState(null, '');
+});

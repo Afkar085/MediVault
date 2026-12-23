@@ -8,7 +8,7 @@ edited always wins) and never adds a medicine the record already has.
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from app.database import supabase
 from app.logger import logger
@@ -41,10 +41,6 @@ _DOCTOR_MARKERS = re.compile(r"\b(dr|doctor|mbbs|md|ms|consultant|physician|surg
 def now() -> str:
     """A timestamp for updated_at, which is also the clock the stuck-job timeout reads."""
     return datetime.now(timezone.utc).isoformat()
-
-
-def _slugify(name: str) -> str:
-    return re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_')
 
 
 def norm_med(name: str) -> str:
@@ -90,34 +86,6 @@ def fields_to_fill(record: dict, data: dict) -> dict:
         field: data[field] for field in EXTRACTED_FIELDS
         if data.get(field) and _blank(record, field) and _accept_extracted(field, data[field], category)
     }
-
-
-def _compute_visit_group(profile_id: str, doctor_name: str, doc_date_str: str) -> str:
-    if not doctor_name:
-        return None
-    slug = _slugify(doctor_name)
-    today = datetime.now(timezone.utc).date()
-    try:
-        doc_date = datetime.strptime(doc_date_str, "%Y-%m-%d").date() if doc_date_str else today
-    except ValueError:
-        doc_date = today
-
-    window_start = (doc_date - timedelta(days=7)).isoformat()
-    window_end = (doc_date + timedelta(days=7)).isoformat()
-    existing = (
-        supabase.table("records")
-        .select("visit_group, document_date")
-        .eq("profile_id", profile_id)
-        .ilike("doctor_name", doctor_name)
-        .gte("document_date", window_start)
-        .lte("document_date", window_end)
-        .not_.is_("visit_group", "null")
-        .limit(1)
-        .execute()
-    )
-    if existing.data and existing.data[0].get("visit_group"):
-        return existing.data[0]["visit_group"]
-    return f"{slug}_{doc_date.isoformat()}"
 
 
 # ── medicines ───────────────────────────────────────────────────────────────
@@ -561,7 +529,7 @@ def _medicine_names(medicines) -> list:
 def _fill(record_id: str, text: str, data: dict, together: list):
     """Store what was read. Returns the finished record, or None if it is gone."""
     current = supabase.table("records").select(
-        "id, profile_id, created_at, visit_group, bill_amount, " + ", ".join(EXTRACTED_FIELDS)
+        "id, profile_id, created_at, bill_amount, " + ", ".join(EXTRACTED_FIELDS)
         + (", visit_id" if has_visit_column() else "") + _bill_columns()
     ).eq("id", record_id).execute().data
     if not current:
@@ -580,10 +548,6 @@ def _fill(record_id: str, text: str, data: dict, together: list):
     update_data.update(bill_details(record, data, category))
     update_data.update(_lab_update(category, text))
     update_data.update(visits.for_read_document(merged, _medicine_names(data.get("medicines")), together))
-    if merged.get("doctor_name") and not record.get("visit_group"):
-        vg = _compute_visit_group(record["profile_id"], merged["doctor_name"], merged.get("document_date") or "")
-        if vg:
-            update_data["visit_group"] = vg
 
     rows = medicine_rows(record_id, data.get("medicines"), existing_medicine_keys(record_id))
     if rows:

@@ -3,8 +3,8 @@ import { AppContext } from '../../App';
 import API from '../../api';
 import { InlineMarkdown } from '../ask/AnswerText';
 import Icon from '../common/Icon';
-import Ledger, { LedgerRow, monthLabel } from '../common/Ledger';
-import VisitCard from '../common/VisitCard';
+import Ledger, { monthLabel } from '../common/Ledger';
+import VisitCard, { LooseDocument } from '../common/VisitCard';
 import { catIcon, cur, groupByVisit, todayISO } from '../../utils/format';
 import { PageHeader, EmptyState } from '../common/ui';
 
@@ -58,9 +58,6 @@ function Summary({ sel }) {
 }
 
 const PAGE = 20;
-
-/** A document that is in no visit, as a card of its own beside the visits. */
-export const LooseDocument = (props) => <li className="loose-doc"><ul><LedgerRow {...props} /></ul></li>;
 
 /** Visits, and anything that belongs to none, newest first under each month. */
 function Months({ records, openRecord, navigate, showUpload }) {

@@ -51,7 +51,6 @@ class RecordResponse(BaseModel):
     bill_title: Optional[str] = None
     bill_number: Optional[str] = None
     insurance_claimed: Optional[bool] = False
-    visit_group: Optional[str] = None
     created_at: Optional[datetime] = None
     medicines: List[MedicineResponse] = []
     files: List[RecordFileResponse] = []

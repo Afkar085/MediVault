@@ -8,14 +8,17 @@ token's job, and it is deliberately not a JWT:
 * only its SHA-256 hash is stored, so this table leaking does not hand anyone a
   session;
 * it is **rotated** on every use, and the one it replaced is marked used;
-* presenting an already-used token means a copy was replayed, so every token
+* for a minute after, the replaced one still works. Two tabs renewing at once,
+  or an answer lost on a bad connection, look exactly like a replay, and used
+  to sign the person out;
+* after that, presenting an already-used token means a copy was replayed, so every token
   descended from that sign-in (its "family") is revoked at once. The real user
   is signed out of that device, which is the right outcome when a token has
   demonstrably been copied.
 
-Everything here degrades to "no session" rather than to "an error": if the
-table is unreachable the caller gets None and the user signs in again, which is
-inconvenient but never wrong.
+"No" and "could not ask" are kept apart: a token that is not good returns None
+and ends the session, while a database that cannot be reached raises
+StoreUnavailable, and the app keeps the session and tries again.
 """
 import hashlib
 import secrets
@@ -32,6 +35,11 @@ TABLE = "refresh_tokens"
 # Long enough that a phone left alone for a few weeks is still signed in, short
 # enough that an abandoned device does not stay valid forever.
 REFRESH_TOKEN_BYTES = 48
+REUSE_GRACE = timedelta(seconds=60)
+
+
+class StoreUnavailable(RuntimeError):
+    """The session table could not be reached. Says nothing about the token."""
 
 
 def _now() -> datetime:
@@ -74,8 +82,9 @@ def rotate(raw: str) -> Optional[Tuple[str, str]]:
     """Exchange a refresh token for (user_id, a new refresh token).
 
     Returns None whenever the token is not currently usable: unknown, expired,
-    revoked, or already spent. A spent token also ends its whole family, since
-    the only way to present one twice is for a copy to exist.
+    revoked, or spent more than a minute ago. That last one also ends its whole
+    family, since the only way to present it is for a copy to exist.
+    Raises StoreUnavailable when there is no telling.
     """
     if not raw:
         return None
@@ -85,7 +94,7 @@ def rotate(raw: str) -> Optional[Tuple[str, str]]:
         ).eq("token_hash", _hash(raw)).limit(1).execute().data or []
     except Exception as e:
         logger.warning("Could not look up a refresh token: %s", e)
-        return None
+        raise StoreUnavailable from e
 
     if not rows:
         return None
@@ -93,28 +102,30 @@ def rotate(raw: str) -> Optional[Tuple[str, str]]:
 
     if row.get("revoked_at"):
         return None
+    if _past(row.get("expires_at")):
+        return None
     if row.get("used_at"):
-        logger.warning("Refresh token replayed; revoking session family %s", row["family_id"])
-        _revoke_family(row["family_id"])
-        return None
-    if _expired(row.get("expires_at")):
-        return None
+        if _past(row["used_at"], REUSE_GRACE):
+            logger.warning("Refresh token replayed; revoking session family %s", row["family_id"])
+            _revoke_family(row["family_id"])
+            return None
+        return _replacement(row)
 
-    # Mark this one spent before minting its replacement, and only for a row
-    # that is still unused: two tabs refreshing at the same instant must not
-    # both succeed and leave two live tokens behind.
+    # Marked spent before its replacement is made, and only the first time, so
+    # the minute is counted from the first use.
     try:
-        claimed = supabase.table(TABLE).update({"used_at": _now().isoformat()}) \
-            .eq("id", row["id"]).is_("used_at", "null").execute().data
+        supabase.table(TABLE).update({"used_at": _now().isoformat()}) \
+            .eq("id", row["id"]).is_("used_at", "null").execute()
     except Exception as e:
         logger.warning("Could not claim refresh token %s: %s", row["id"], e)
-        return None
-    if not claimed:
-        return None
+        raise StoreUnavailable from e
+    return _replacement(row)
 
+
+def _replacement(row: dict) -> Tuple[str, str]:
     new_raw = issue(row["user_id"], row["family_id"])
     if not new_raw:
-        return None
+        raise StoreUnavailable
     return row["user_id"], new_raw
 
 
@@ -138,7 +149,8 @@ def revoke_all(user_id: str) -> None:
         logger.warning("Could not revoke sessions for %s: %s", user_id, e)
 
 
-def _expired(value) -> bool:
+def _past(value, grace: timedelta = timedelta(0)) -> bool:
+    """Whether this moment, plus the grace, has gone by."""
     if not value:
         return True
     try:
@@ -147,4 +159,4 @@ def _expired(value) -> bool:
         return True
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed <= _now()
+    return parsed + grace <= _now()

@@ -94,7 +94,11 @@ def refresh(request: Request, body: RefreshRequest):
     No access token is required, and an expired one is fine: an expired access
     token is the normal reason to be here.
     """
-    rotated = sessions.rotate(body.refresh_token)
+    try:
+        rotated = sessions.rotate(body.refresh_token)
+    except sessions.StoreUnavailable as e:
+        # Not a "no": the app keeps the session and asks again.
+        raise HTTPException(status_code=503, detail="Couldn't reach the database. Please try again.") from e
     if not rotated:
         raise HTTPException(status_code=401, detail="Your session has ended. Please sign in again.")
     user_id, new_refresh = rotated

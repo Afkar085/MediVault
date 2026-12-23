@@ -196,7 +196,7 @@ export default function AuthScreen({ onLogin, onDemo, notice = '' }) {
             </button>
             {slow && (
               <div className="auth-info auth-slow" role="status">
-                Waking the server up. The first visit after a quiet spell can take up to a minute.
+                Still connecting. This is slower than usual.
               </div>
             )}
           </form>

@@ -96,11 +96,10 @@ def main():
         report(RED, "SUPABASE_KEY is the ANON key",
                "The app works today only because RLS is off. Applying 002 while on this key\n"
                "         will make every query return empty and the live app will go blank.")
-    elif os.getenv("SUPABASE_KEY", "").startswith(("sb_secret_", "sb_publishable_")):
-        report(RED, "That is Supabase's new-format API key",
-               "supabase-py 2.10.0 requires the older JWT-shaped key: it regex-checks for\n"
-               "         dots before making any request. In the dashboard look for a\n"
-               "         'Legacy API keys' section and take service_role from there.")
+    elif os.getenv("SUPABASE_KEY", "").startswith("sb_secret_"):
+        report(GREEN, "SUPABASE_KEY is a secret key", "Supabase's current kind. Correct for this backend.")
+    elif os.getenv("SUPABASE_KEY", "").startswith("sb_publishable_"):
+        report(RED, "SUPABASE_KEY is the PUBLISHABLE key", "It cannot read anything here. Use the one starting sb_secret_.")
     else:
         report(YELLOW, "Could not determine the key's role",
                "Not a Supabase-issued JWT. Check it was copied whole, with no line break.")

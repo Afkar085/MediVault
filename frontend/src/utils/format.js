@@ -81,14 +81,6 @@ export const dateVal = d => {
 export const cur = n => n == null ? '---'
   : '₹' + Number(n).toLocaleString('en-IN', Number.isInteger(Number(n)) ? undefined : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-
-export const fmtMo = k => {
-  if (!k || k === 'Unknown') return 'Unknown';
-  const [y, m] = k.split('-');
-  return MONTHS[parseInt(m, 10) - 1] + ' ' + y;
-};
-
 export const normalizeDrKey = n => {
   if (!n || n === 'null') return '';
   return n.toLowerCase().replace(/^dr\.?\s*/i, '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
@@ -424,16 +416,6 @@ export const recentVisits = (records, limit = 3) => {
     if (v && !seen.has(v.id)) seen.set(v.id, v);
   });
   return [...seen.values()].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)).slice(0, limit);
-};
-
-export const getActivityLabel = r => {
-  const cat = r.document_category || '';
-  if (cat === 'prescription') return 'Prescription uploaded';
-  if (cat === 'lab_report') return 'Lab Report uploaded';
-  if (cat === 'bill') return 'Bill added';
-  if (cat === 'discharge_summary') return 'Discharge summary uploaded';
-  if (r.doctor_name) return 'Visited ' + drN(r.doctor_name);
-  return 'Record added';
 };
 
 // Only files with a usable signed URL are returned. Signed URLs are minted per

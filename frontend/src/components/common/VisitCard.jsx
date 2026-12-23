@@ -1,5 +1,5 @@
 import Icon from './Icon';
-import { recordTitle, rowLabel, typeName } from './Ledger';
+import { LedgerRow, recordTitle, rowLabel, typeName } from './Ledger';
 import { catIcon, cur, drN, fmt, parseDate, visitSections } from '../../utils/format';
 
 const SHOWN = 4;
@@ -12,7 +12,7 @@ const detail = (r) => {
   return r.document_category === 'lab_report' ? r.diagnosis || r.hospital_name || '' : '';
 };
 
-export function DateChip({ date }) {
+function DateChip({ date }) {
   const d = parseDate(date);
   if (!d) return null;
   return (
@@ -62,3 +62,6 @@ export default function VisitCard({ entry, onOpen, onOpenVisit, onAdd, onDoctorP
     </li>
   );
 }
+
+/** A document that is in no visit, as a card of its own beside the visits. */
+export const LooseDocument = (props) => <li className="loose-doc"><ul><LedgerRow {...props} /></ul></li>;
