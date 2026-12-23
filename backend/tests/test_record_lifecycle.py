@@ -192,7 +192,8 @@ def test_adding_a_page_to_an_old_record_is_not_declared_stuck(env):
 
     # Simulate the moment between "pages attached" and "pages read".
     from app.services.record_pipeline import now
-    env.db.table("records").update({"status": "processing", "updated_at": now()}).eq("id", rid).execute()
+    env.db.table("records").update({"status": "processing"}).eq("id", rid).execute()
+    env.db.table("records").update({"updated_at": now()}).eq("id", rid).execute()
     statuses = env.client.get(f"/api/v1/profiles/{env.asha}/records/status", headers=env.auth).json()
     assert statuses[0]["status"] == "processing"           # not flipped to failed
 
@@ -200,7 +201,8 @@ def test_adding_a_page_to_an_old_record_is_not_declared_stuck(env):
 def test_a_genuinely_stuck_record_is_failed_and_can_then_be_retried(env):
     rid = upload(env, env.asha, "rx_readable.png").json()["record_id"]
     long_ago = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()
-    env.db.table("records").update({"status": "processing", "updated_at": long_ago}).eq("id", rid).execute()
+    env.db.table("records").update({"status": "processing"}).eq("id", rid).execute()
+    env.db.table("records").update({"updated_at": long_ago}).eq("id", rid).execute()
     assert records(env, env.asha)[0]["status"] == "failed"
     r = env.client.post(f"/api/v1/profiles/{env.asha}/records/{rid}/retry", headers=env.auth)
     assert r.json()["started"] is True

@@ -384,6 +384,11 @@ class _Query:
                         db._check_unique(self.table, candidate, ignore_id=row["id"])
                         changed.append((row, candidate))
                 for row, candidate in changed:
+                    # Supabase has a trigger that stamps every updated record
+                    # with the database's own time, whatever was sent. A test
+                    # that needs an old time sends only that.
+                    if self.table == "records" and set(self.payload) - {"updated_at"}:
+                        candidate["updated_at"] = _now()
                     row.update(candidate)
                 return _Result([copy.deepcopy(c) for _, c in changed])
 

@@ -58,7 +58,8 @@ def test_the_list_is_the_same_when_the_joined_query_is_unavailable(env, monkeypa
 def test_a_stuck_record_is_shown_failed_and_saved_failed(env):  # noqa: F811
     record_id = _upload(env).json()["record_id"]
     old = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()
-    env.db.table("records").update({"status": "processing", "updated_at": old}).eq("id", record_id).execute()
+    env.db.table("records").update({"status": "processing"}).eq("id", record_id).execute()
+    env.db.table("records").update({"updated_at": old}).eq("id", record_id).execute()
     assert _list(env).json()[0]["status"] == "failed"
     assert env.db.tables["records"][0]["status"] == "failed"
 
@@ -156,3 +157,19 @@ def test_a_failed_joined_query_is_reported_as_unavailable(monkeypatch):
             raise RuntimeError("PGRST200")
     monkeypatch.setattr(record_assembly, "supabase", Broken())
     assert record_assembly.fetch_owned_records("p", "u", "id") is None
+
+
+def test_on_vercel_a_failed_document_and_added_pages_are_read_too(env, monkeypatch):  # noqa: F811
+    """Both update the record first, and the database replaces the time sent."""
+    monkeypatch.setenv("VERCEL", "1")
+    body = _upload(env).json()
+    record_id = body["record_id"]
+    read = lambda token: env.client.post("/api/v1/read", headers=env.auth, json={"token": token}).json()  # noqa: E731
+    env.db.table("records").update({"status": "failed"}).eq("id", record_id).execute()
+    url = f"/api/v1/profiles/{env.asha}/records/{record_id}"
+    assert read(env.client.post(url + "/retry", headers=env.auth).json()["read_token"]) == {"started": True}
+    assert _list(env).json()[0]["status"] == "done"
+    page = [("files", ("p2.png", io.BytesIO(env.docs["rx_second_page.png"]), "image/png"))]
+    assert read(env.client.post(url + "/pages", headers=env.auth, files=page).json()["read_token"]) == {"started": True}
+    record = _list(env).json()[0]
+    assert record["status"] == "done" and len(record["files"]) == 2
