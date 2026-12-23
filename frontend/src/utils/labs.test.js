@@ -27,6 +27,14 @@ test('platelets in lakhs and per microlitre are the same scale', () => {
   expect(s.points.map(p => p.value)).toEqual([260000, 240000]);
 });
 
+test('a TSH unit misread as ulU, or printed as mIU/L, stays on one graph', () => {
+  const s = labSeries([
+    report('a', '2026-01-01', r('TSH', 2.4, 'ulU/mL')), report('b', '2026-02-01', r('TSH', 2.6, 'µIU/mL')), report('c', '2026-03-01', r('TSH', 2.9, 'mIU/L')),
+  ]);
+  expect(s).toHaveLength(1);
+  expect([s[0].unit, s[0].points.length]).toEqual(['uIU/mL', 3]);
+});
+
 test('things that are not the same measurement stay apart', () => {
   expect(testName('Serum Creatinine')).toBe('Creatinine');
   const keys = labSeries([
