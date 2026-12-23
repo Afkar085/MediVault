@@ -78,7 +78,8 @@ export const dateVal = d => {
   return m ? m[1] : '';
 };
 
-export const cur = n => n == null ? '---' : '₹' + Number(n).toLocaleString('en-IN');
+export const cur = n => n == null ? '---'
+  : '₹' + Number(n).toLocaleString('en-IN', Number.isInteger(Number(n)) ? undefined : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
@@ -93,9 +94,28 @@ export const normalizeDrKey = n => {
   return n.toLowerCase().replace(/^dr\.?\s*/i, '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
 };
 
+/**
+ * The name with everything a scan gets wrong taken out (spaces, dots, doubled
+ * letters), so "ANUSHA S SHETTY" and "Anusha S Hetty" are one doctor while
+ * "Ramesh" and "Rakesh" stay two. The same rule as same_name on the server.
+ */
+export const looseDrKey = n => {
+  const key = normalizeDrKey(n);
+  return key.replace(/[^\p{L}\p{M}]+/gu, '').replace(/(.)\1+/gu, '$1') || key;
+};
+
+const SHOP = /\b(medicals?|pharmac(y|ies|euticals?)|chemists?|druggists?|drug ?(store|house)|stores?|hospitals?|clinics?|diagnostics?|labs?|laborator(y|ies)|pathology|enterprises|traders|opticals?|health ?care|nursing home|centre|center)\b/i;
+/** A "doctor" that is really a shop, a lab or a hospital ("Radha medical"). */
+export const isBusiness = n => SHOP.test(n || '') && !/^\s*dr\b/i.test(n);
+
+/** Prescription pads shout. "DR. ANUSHA S SHETTY" reads as "Dr. Anusha S Shetty". */
+const calm = n => (/\p{Ll}/u.test(n.replace(/^dr\.?/i, '')) ? n
+  : n.replace(/\p{L}{3,}/gu, w => w[0] + w.slice(1).toLowerCase()));
+
 export const drN = n => {
   if (!n || n === 'null') return 'Unknown';
-  return n.match(/^dr\.?\s/i) ? n : 'Dr. ' + n;
+  const name = calm(n.trim()).replace(/^dr\.?\s+/i, '');
+  return isBusiness(n) ? name : 'Dr. ' + name;
 };
 
 export const buildDocGroups = records => {
@@ -103,8 +123,8 @@ export const buildDocGroups = records => {
   const docNameMap = {};
   records.forEach(r => {
     // A bill from a doctor's visit is listed with that doctor, whoever issued it.
-    const raw = visitOf(r)?.doctorName || r.doctor_name || 'Unassigned';
-    const key = normalizeDrKey(raw) || 'unassigned';
+    const raw = [visitOf(r)?.doctorName, r.doctor_name].find(n => normalizeDrKey(n) && !isBusiness(n)) || 'Unassigned';
+    const key = raw === 'Unassigned' ? 'unassigned' : looseDrKey(raw);
     if (!docNameMap[key]) docNameMap[key] = raw;
     if (!docGroups[key]) docGroups[key] = [];
     docGroups[key].push(r);
@@ -266,9 +286,20 @@ export const visitOf = r => {
   if ('visit' in r) return null;
   const doctorKey = normalizeDrKey(r.doctor_name);
   const date = getRecordDate(r);
-  if (!doctorKey || !date) return null;
-  return { id: doctorKey + '|' + date, doctorKey, doctorName: r.doctor_name, date };
+  if (!doctorKey || !date || isBusiness(r.doctor_name)) return null;
+  return { id: looseDrKey(r.doctor_name) + '|' + date, doctorKey, doctorName: r.doctor_name, date };
 };
+
+const SECTIONS = [
+  ['prescription', 'Prescription', 'Prescriptions'], ['discharge_summary', 'Discharge summary', 'Discharge summaries'],
+  ['lab_report', 'Report', 'Reports'], ['bill', 'Bill', 'Bills'], ['other', 'Other document', 'Other documents'],
+];
+/** A visit's documents under the headings a person would use, in the order
+ *  things happen: what was prescribed, what was tested, what was paid. */
+export const visitSections = (records) => SECTIONS.map(([key, one, many]) => {
+  const items = (records || []).filter(r => (SECTIONS.some(([k]) => k === r.document_category) ? r.document_category : 'other') === key);
+  return { key, title: items.length > 1 ? many : one, records: items };
+}).filter(s => s.records.length);
 
 export const sameVisit = (a, b) => !!a && !!b && a.id === b.id;
 

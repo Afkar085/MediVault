@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import Icon from './Icon';
-import { drN, fmt, parseDate, getRecordDate, getRecordFiles, failedOnService, isFailed, isPending, needsReview, catIcon, thumbUrl } from '../../utils/format';
+import { cur, drN, fmt, parseDate, getRecordDate, getRecordFiles, failedOnService, isFailed, isPending, needsReview, catIcon, thumbUrl } from '../../utils/format';
 
-export const MARK = { prescription: 'Rx', lab_report: 'Lab', bill: 'Bill', discharge_summary: 'Discharge', other: 'Doc' };
-const TYPE_NAME = { prescription: 'Prescription', lab_report: 'Lab report', bill: 'Bill', discharge_summary: 'Discharge summary', other: 'Document' };
+const TYPE_NAME = { prescription: 'Prescription', lab_report: 'Report', bill: 'Bill', discharge_summary: 'Discharge summary', other: 'Document' };
 const PAGE = 30;
 
 export const typeName = r => TYPE_NAME[r.document_category] || 'Document';
@@ -18,13 +17,21 @@ function subtitle(r) {
   if (isPending(r)) return 'Reading…';
   if (isFailed(r)) return failedOnService(r) ? 'Tap to try reading it again' : 'Tap to retry or replace';
   if (r.document_category === 'bill') {
-    return 'Bill' + (r.bill_amount != null ? ' · ₹' + Number(r.bill_amount).toLocaleString('en-IN') : '');
+    return 'Bill' + (r.bill_amount != null ? ' · ' + cur(r.bill_amount) : '');
   }
   // When the title is already just the type ("Document"), repeating it below
   // says nothing; say what is missing instead.
   if (recordTitle(r) === typeName(r)) return r.diagnosis || 'No details yet';
   return [typeName(r), r.diagnosis].filter(Boolean).join(' · ');
 }
+
+/** Under a visit the doctor is already said, so the row says what is in it. */
+const inside = (r) => {
+  if (r.document_category === 'bill') return subtitle(r);
+  const meds = (r.medicines || []).length;
+  return [meds ? meds + (meds === 1 ? ' medicine' : ' medicines') : '', (r.lab_results || []).length ? r.lab_results.length + ' results' : '', r.hospital_name]
+    .filter(Boolean).join(' · ') || 'Tap to see it';
+};
 
 /**
  * One record, as it appears everywhere: a preview of the document (or its type
@@ -35,7 +42,7 @@ function subtitle(r) {
 export const rowLabel = (r) => [typeName(r), recordTitle(r), r.document_date ? fmt(r.document_date) : '', needsReview(r) && !isFailed(r) && !isPending(r) ? 'needs review' : '']
   .filter(Boolean).join(', ');
 
-export function LedgerRow({ r, onOpen, note, owner }) {
+export function LedgerRow({ r, onOpen, note, owner, inVisit }) {
   const thumb = getRecordFiles(r)[0];
   const state = isFailed(r) ? 'failed' : isPending(r) ? 'pending' : needsReview(r) ? 'review' : null;
   const date = fmt(getRecordDate(r));
@@ -47,8 +54,8 @@ export function LedgerRow({ r, onOpen, note, owner }) {
           {thumb && !isFailed(r) ? <img src={thumbUrl(thumb)} alt="" loading="lazy" decoding="async" width="40" height="40" /> : <Icon name={isFailed(r) ? 'error' : catIcon(r.document_category)} size={20} />}
         </span>
         <span className="rec-body">
-          <span className="rec-title">{recordTitle(r)}</span>
-          <span className="rec-sub">{subtitle(r)}</span>
+          <span className="rec-title">{inVisit && r.document_category !== 'bill' && !state ? r.diagnosis || typeName(r) : recordTitle(r)}</span>
+          <span className="rec-sub">{inVisit && !state ? inside(r) : subtitle(r)}</span>
           {note && <span className="rec-note">{note}</span>}
           {owner && <span className="owner-tag">{owner}</span>}
         </span>

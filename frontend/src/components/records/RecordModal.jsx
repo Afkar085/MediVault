@@ -6,7 +6,7 @@ import Modal from '../common/Modal';
 import Icon from '../common/Icon';
 import { StatusPill } from '../common/ui';
 import { typeName } from '../common/Ledger';
-import { fmt, fmtRel, fmtDt, dateVal, drN, failureAdvice, failureTitle, getRecordFiles, hasStoredDocument, isPending, reviewReasons, sameVisit, visitOf } from '../../utils/format';
+import { cur, fmt, fmtRel, fmtDt, dateVal, drN, failureAdvice, failureTitle, getRecordFiles, hasStoredDocument, isPending, reviewReasons, sameVisit, visitOf } from '../../utils/format';
 import MedsTab from './MedsTab';
 import LabResults from '../labs/LabResults';
 import VisitPicker from '../visits/VisitPicker';
@@ -33,7 +33,7 @@ const REVIEW_TEXT = { date: 'date', doctor: 'doctor', amount: 'amount' };
 const DISCARD = 'Discard your unsaved changes?';
 
 export default function RecordModal({ record, onClose }) {
-  const { sel, setRecords, showToast, showRecord, retryRecord, setLeaveGuard, docGroups, showUpload, openReview, navigate, attachDocuments, uploading } = useContext(AppContext);
+  const { sel, setRecords, showToast, showRecord, retryRecord, setLeaveGuard, records, showUpload, openReview, navigate, attachDocuments, uploading } = useContext(AppContext);
   // A family-wide search result can belong to a member other than the selected
   // one, so trust the record rather than the current selection.
   const profileId = record.profile_id || sel?.id;
@@ -207,11 +207,11 @@ export default function RecordModal({ record, onClose }) {
   // it could only be added from a visit page three screens away.
   const visit = visitOf(record);
   const siblings = visit
-    ? ((docGroups || {})[visit.doctorKey] || []).filter(r => r.id !== record.id && r.status === 'done' && sameVisit(visitOf(r), visit))
+    ? (records || []).filter(r => r.id !== record.id && r.status === 'done' && sameVisit(visitOf(r), visit))
     : [];
   const siblingLabel = (r) => {
     if (r.document_category === 'bill') {
-      return 'Bill' + (r.bill_amount != null ? ' · ₹' + Number(r.bill_amount).toLocaleString('en-IN') : '');
+      return 'Bill' + (r.bill_amount != null ? ' · ' + cur(r.bill_amount) : '');
     }
     return typeName(r);
   };
@@ -226,7 +226,7 @@ export default function RecordModal({ record, onClose }) {
         </div>
 
         <div className="record-body sheet-scroll">
-          {files.length > 0 ? (
+          {files.length > 0 || (record.status === 'done' && !editing && !hasStoredDocument(record)) ? (
             <div className="record-pages" aria-label="Pages of the original document">
               {files.map((f, i) => (
                 <button key={f.id || i} className="record-page" onClick={() => setGal(i)} aria-label={'View page ' + (i + 1) + ' of ' + files.length}>
@@ -236,7 +236,7 @@ export default function RecordModal({ record, onClose }) {
               ))}
               {record.status === 'done' && !editing && (
                 <label className={'record-page record-page-add' + (uploading ? ' is-disabled' : '')}>
-                  <Icon name="note_add" size={24} />{uploading ? 'Adding…' : 'Add a page'}
+                  <Icon name="note_add" size={24} />{uploading ? 'Adding…' : files.length ? 'Add a page' : 'Add a photo of it'}
                   <input type="file" className="sr-only" multiple accept={ACCEPT_ATTR} disabled={uploading}
                     onChange={e => { const picked = Array.from(e.target.files || []); e.target.value = ''; attachDocuments(record.id, picked); }} />
                 </label>

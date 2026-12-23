@@ -67,6 +67,8 @@ def _accept_extracted(field: str, value, category) -> bool:
     On a bill the "doctor" the model returns is usually the shop, restaurant or
     hospital that issued it. Only a name that reads as a doctor's is kept there.
     """
+    if field == "doctor_name" and visits.is_business(value):
+        return False
     if field == "doctor_name" and category == "bill":
         return bool(_DOCTOR_MARKERS.search(str(value)))
     if field == "document_category":
@@ -393,8 +395,12 @@ def _mark_failed(record_id: str, reason: str) -> None:
 
 # ── the jobs ────────────────────────────────────────────────────────────────
 
-def process_ocr(record_id: str, file_entries: list, content_types: list):
+def process_ocr(record_id: str, file_entries: list, content_types: list, together: bool = False):
     """Read a record's pages and fill in what the documents say.
+
+    Several pages added at once may be several documents: a prescription, its
+    bill and a report. Each becomes a record of its own, unless the person said
+    they are all one (`together`).
 
     Safe to run more than once on the same record (that is what a retry does):
     it only fills empty fields, and never adds a medicine the record already has.
@@ -408,72 +414,110 @@ def process_ocr(record_id: str, file_entries: list, content_types: list):
             # we looked at and found blank is not the same as one we never
             # managed to look at because the reading service was down.
             raise _NothingRead(service_down=any_unavailable(results))
-
-        combined_text = PAGE_BREAK.join(t for t in all_texts if t.strip())
-
-        supabase.table("records").update({
-            "raw_ocr_text": combined_text,
-            "status": "extracting",
-            "updated_at": now(),
-        }).eq("id", record_id).execute()
-
-        extract_started = time.monotonic()
-        data = _extract_or_nothing(combined_text)
-        logger.info(
-            "Extraction took %.2fs (%s)", time.monotonic() - extract_started,
-            "filled" if data else "nothing read back",
-        )
-
-        current = supabase.table("records").select(
-            "id, profile_id, created_at, visit_group, bill_amount, " + ", ".join(EXTRACTED_FIELDS)
-            + (", visit_id" if has_visit_column() else "")
-        ).eq("id", record_id).execute().data
-        if not current:
-            logger.info("Record %s was deleted while it was being read", record_id)
-            return
-        record = current[0]
-
-        update_data = fields_to_fill(record, data)
-        if not (record.get("document_category") or update_data.get("document_category")):
-            # Nobody picked a type and the reader gave none it is allowed to:
-            # file it as "other" rather than guessing prescription.
-            update_data["document_category"] = "other"
-
-        bill_amount = data.get("bill_amount")
-        if bill_amount is not None and record.get("bill_amount") is None:
-            try:
-                update_data["bill_amount"] = float(bill_amount)
-            except (ValueError, TypeError):
-                pass
-
-        merged = {**record, **update_data}
-        update_data.update(_lab_update(merged.get("document_category"), combined_text))
-        update_data.update(visits.for_read_document(merged))
-        if merged.get("doctor_name") and not record.get("visit_group"):
-            vg = _compute_visit_group(record["profile_id"], merged["doctor_name"], merged.get("document_date") or "")
-            if vg:
-                update_data["visit_group"] = vg
-
-        rows = medicine_rows(record_id, data.get("medicines"), existing_medicine_keys(record_id))
-        if rows:
-            supabase.table("medicines").insert(rows).execute()
-
-        # "done" is written last, so the record never claims to be finished
-        # while its medicines are still missing.
-        supabase.table("records").update(
-            {**update_data, "status": "done", **_clear_reason(), "updated_at": now()}
-        ).eq("id", record_id).execute()
-
+        documents = [(record_id, all_texts)] if together else _separate(record_id, file_entries, all_texts)
     except Exception as e:
         # The reason is logged; the document text is not (it is medical data).
         logger.error(
-            "OCR/extraction pipeline failed for record %s after %.2fs: %s",
+            "Reading failed for record %s after %.2fs: %s",
             record_id, time.monotonic() - started, type(e).__name__ + ": " + str(e)[:200],
         )
-        # Only the status changes: if OCR succeeded and extraction failed, the
-        # text we did get is still worth keeping. The original file is untouched.
         _mark_failed(record_id, failure_reason(e))
         return
+
+    _fill_documents([(rid, PAGE_BREAK.join(t for t in texts if t.strip())) for rid, texts in documents])
+    logger.info("%d document(s) from record %s read and filled in %.2fs", len(documents), record_id, time.monotonic() - started)
+
+
+def _separate(record_id: str, file_entries: list, texts: list) -> list:
+    """[(record id, its page texts)], one for each document among the pages.
+
+    The first document keeps the record that was uploaded. Best-effort: if the
+    pages cannot be told apart they stay together, which is how it always was.
+    """
+    whole = [(record_id, texts)]
+    if len(texts) < 2 or len(file_entries) != len(texts):
+        return whole
+    try:
+        from app.services.ai_extractor import group_pages
+        groups = group_pages(texts)
+        # A document of blank pages only would be a record saying nothing.
+        if not groups or len(groups) < 2 or any(not any(texts[i].strip() for i in g) for g in groups):
+            return whole
+        columns = "profile_id, doctor_name, document_date, document_category" + (", visit_id" if has_visit_column() else "")
+        chosen = supabase.table("records").select(columns).eq("id", record_id).execute().data
+        if not chosen:
+            return whole
+    except Exception as e:
+        logger.warning("Pages of record %s kept together: %s", record_id, type(e).__name__)
+        return whole
+
+    documents = [(record_id, list(groups[0]))]
+    for pages in groups[1:]:
+        paths = [file_entries[i]["file_path"] for i in pages]
+        new_id = None
+        try:
+            # What the person said when adding them (whose visit, which
+            # doctor) was said about all of them.
+            new_id = supabase.table("records").insert({
+                **chosen[0], "document_type": "Unknown", "status": "extracting",
+                "file_path": paths[0], "updated_at": now(),
+            }).execute().data[0]["id"]
+            for number, path in enumerate(paths, 1):
+                supabase.table("record_files").update({"record_id": new_id, "page_number": number}).eq(
+                    "record_id", record_id).eq("file_path", path).execute()
+            documents.append((new_id, pages))
+        except Exception as e:
+            logger.warning("Could not separate pages of record %s: %s", record_id, type(e).__name__)
+            if new_id:
+                supabase.table("record_files").update({"record_id": record_id}).eq("record_id", new_id).execute()
+                supabase.table("records").delete().eq("id", new_id).execute()
+            documents[0][1].extend(pages)
+    first = sorted(documents[0][1])
+    supabase.table("records").update({"file_path": file_entries[first[0]]["file_path"], "updated_at": now()}).eq("id", record_id).execute()
+    for number, i in enumerate(first, 1):
+        supabase.table("record_files").update({"page_number": number}).eq("record_id", record_id).eq(
+            "file_path", file_entries[i]["file_path"]).execute()
+    documents[0] = (record_id, first)
+    logger.info("Record %s was %d documents", record_id, len(documents))
+    return [(rid, [texts[i] for i in pages]) for rid, pages in documents]
+
+
+# A prescription makes the visit that its reports and bills then join.
+_FILL_ORDER = {"prescription": 0, "discharge_summary": 0, "other": 1, "lab_report": 2, "bill": 3}
+
+
+def _fill_documents(documents: list) -> None:
+    """Fill in each record from its text. One failing never loses another."""
+    waiting = []
+    for record_id, text in documents:
+        try:
+            supabase.table("records").update({
+                "raw_ocr_text": text, "status": "extracting", "updated_at": now(),
+            }).eq("id", record_id).execute()
+            waiting.append((record_id, text))
+        except Exception as e:
+            logger.error("Could not store the text of record %s: %s", record_id, type(e).__name__)
+            _mark_failed(record_id, failure_reason(e))
+    if len(waiting) > 1:
+        with ThreadPoolExecutor(max_workers=min(MAX_CONCURRENT_PAGES, len(waiting))) as pool:
+            found = list(pool.map(lambda d: _extract_or_nothing(d[1]), waiting))
+    else:
+        found = [_extract_or_nothing(text) for _, text in waiting]
+
+    read = sorted(((rid, text, data) for (rid, text), data in zip(waiting, found, strict=True)),
+                  key=lambda d: _FILL_ORDER.get(d[2].get("document_category"), 1))
+    visit_ids, finished = [], []
+    for record_id, text, data in read:
+        try:
+            record = _fill(record_id, text, data, visit_ids)
+            if record:
+                visit_ids.append(record.get("visit_id"))
+                finished.append((record_id, record, text, data))
+        except Exception as e:
+            logger.error("Could not fill in record %s: %s", record_id, type(e).__name__ + ": " + str(e)[:200])
+            # Only the status changes: the text we did get is still worth
+            # keeping. The original file is untouched.
+            _mark_failed(record_id, failure_reason(e))
 
     # Search indexing happens AFTER the record is finished, and outside the
     # block that can fail it. These ran inside it, after "done" had already
@@ -481,9 +525,76 @@ def process_ocr(record_id: str, file_entries: list, content_types: list):
     # correctly read prescription into "couldn't be read". Both are
     # best-effort by design: without them the record is still found by
     # keyword search.
-    _index_for_search(record_id, {**merged, **update_data}, combined_text,
-                      data.get("medicines") or [])
-    logger.info("Record %s read and filled in %.2fs", record_id, time.monotonic() - started)
+    for record_id, record, text, data in finished:
+        _index_for_search(record_id, record, text, data.get("medicines") or [])
+
+
+def _bill_columns() -> str:
+    from app.services.record_assembly import has_bill_columns
+    return ", bill_number, bill_category" if has_bill_columns() else ""
+
+
+def bill_details(record: dict, data: dict, category) -> dict:
+    """The amount, number and kind of a bill, for whichever are still empty."""
+    from app.services.ai_extractor import BILL_CATEGORIES
+
+    found = {}
+    if data.get("bill_amount") is not None and record.get("bill_amount") is None:
+        try:
+            found["bill_amount"] = float(data["bill_amount"])
+        except (ValueError, TypeError):
+            pass
+    if category != "bill" or "bill_number" not in record:
+        return found
+    number = str(data.get("bill_number") or "").strip()
+    if number and number.lower() not in ("null", "none") and not record.get("bill_number"):
+        found["bill_number"] = number[:100]
+    if data.get("bill_category") in BILL_CATEGORIES and not record.get("bill_category"):
+        found["bill_category"] = data["bill_category"]
+    return found
+
+
+def _medicine_names(medicines) -> list:
+    return [m.get("name") if isinstance(m, dict) else m for m in medicines or [] if isinstance(m, (dict, str))]
+
+
+def _fill(record_id: str, text: str, data: dict, together: list):
+    """Store what was read. Returns the finished record, or None if it is gone."""
+    current = supabase.table("records").select(
+        "id, profile_id, created_at, visit_group, bill_amount, " + ", ".join(EXTRACTED_FIELDS)
+        + (", visit_id" if has_visit_column() else "") + _bill_columns()
+    ).eq("id", record_id).execute().data
+    if not current:
+        logger.info("Record %s was deleted while it was being read", record_id)
+        return None
+    record = current[0]
+
+    update_data = fields_to_fill(record, data)
+    if not (record.get("document_category") or update_data.get("document_category")):
+        # Nobody picked a type and the reader gave none it is allowed to:
+        # file it as "other" rather than guessing prescription.
+        update_data["document_category"] = "other"
+
+    merged = {**record, **update_data}
+    category = merged.get("document_category")
+    update_data.update(bill_details(record, data, category))
+    update_data.update(_lab_update(category, text))
+    update_data.update(visits.for_read_document(merged, _medicine_names(data.get("medicines")), together))
+    if merged.get("doctor_name") and not record.get("visit_group"):
+        vg = _compute_visit_group(record["profile_id"], merged["doctor_name"], merged.get("document_date") or "")
+        if vg:
+            update_data["visit_group"] = vg
+
+    rows = medicine_rows(record_id, data.get("medicines"), existing_medicine_keys(record_id))
+    if rows:
+        supabase.table("medicines").insert(rows).execute()
+
+    # "done" is written last, so the record never claims to be finished
+    # while its medicines are still missing.
+    supabase.table("records").update(
+        {**update_data, "status": "done", **_clear_reason(), "updated_at": now()}
+    ).eq("id", record_id).execute()
+    return {**merged, **update_data}
 
 
 def reextract(record: dict) -> dict:
@@ -497,6 +608,7 @@ def reextract(record: dict) -> dict:
     data = _extract(record["raw_ocr_text"])
     update_data = fields_to_fill(record, data)
     category = record.get("document_category") or update_data.get("document_category")
+    update_data.update(bill_details(record, data, category))
     update_data.update(_lab_update(category, record["raw_ocr_text"], record.get("lab_results")))
     new_rows = medicine_rows(record_id, data.get("medicines"), existing_medicine_keys(record_id))
     if new_rows:

@@ -21,7 +21,7 @@ from app.services.document_files import UploadRejected
 from app.services.record_pipeline import (
     DOCUMENT_CATEGORIES, EXTRACTED_FIELDS, now, reextract,
 )
-from app.services.record_assembly import has_lab_column, has_visit_column
+from app.services.record_assembly import has_bill_columns, has_lab_column, has_visit_column
 from app.services.storage import signed_url
 
 router = APIRouter()
@@ -132,6 +132,7 @@ async def upload_file(
     document_date: Optional[str] = Form(None),
     doctor_name: Optional[str] = Form(None),
     visit_id: Optional[UUID] = Form(None),
+    one_document: bool = Form(False),
     user_id: str = Depends(get_current_user),
 ):
     _assert_profile(profile_id, user_id)
@@ -151,8 +152,14 @@ async def upload_file(
     held = files_svc.records_holding(paths, profile_id)
     if held:
         existing_id = _single_record_holding_all(held, paths)
-        if existing_id:
-            return _already_saved(existing_id, len(paths))
+        if existing_id or len(held) == len(paths):  # sorted into several documents last time
+            return _already_saved(existing_id or held[paths[0]], len(paths))
+        if not one_document:
+            # Some are here already: add the rest rather than refuse them all.
+            entries = [e for e in entries if e["file_path"] not in held]
+            paths = [e["file_path"] for e in entries]
+            held = None
+    if held:
         raise HTTPException(
             status_code=409,
             detail="Some of these pages are already saved in another record. Remove them and try again.",
@@ -206,7 +213,8 @@ async def upload_file(
         files_svc.discard(paths)
         raise HTTPException(status_code=502, detail=_NOT_SAVED) from e
 
-    read_token = reading_jobs.start(background_tasks, "new", user_id, record_id, paths,
+    # Several files may be several documents; reading them tells which.
+    read_token = reading_jobs.start(background_tasks, "one" if one_document else "new", user_id, record_id, paths,
                                     [e["content_type"] for e in entries], stamp)
 
     return {
@@ -276,7 +284,7 @@ def reextract_record(request: Request, profile_id: str, record_id: str, user_id:
     _assert_profile(profile_id, user_id)
     rows = supabase.table("records").select(
         "id, status, raw_ocr_text, bill_amount, " + ", ".join(EXTRACTED_FIELDS)
-        + (", lab_results" if has_lab_column() else "")
+        + (", lab_results" if has_lab_column() else "") + (", bill_number, bill_category" if has_bill_columns() else "")
     ).eq("id", record_id).eq("profile_id", profile_id).execute().data
     if not rows:
         raise HTTPException(status_code=404, detail="Record not found")

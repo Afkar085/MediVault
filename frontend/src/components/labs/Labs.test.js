@@ -8,7 +8,7 @@ afterEach(() => setDemo(false));
 
 test('the lab tile opens each test over time, and a reading opens its report', async () => {
   render(<App />);
-  fireEvent.click(await screen.findByRole('button', { name: '3 lab reports' }));
+  fireEvent.click(await screen.findByRole('button', { name: '3 reports' }));
   const row = await screen.findByRole('button', { name: /haemoglobin.*13\.4/i });
   expect(row).toHaveTextContent(/up 1\.3 since/);
   fireEvent.click(row);

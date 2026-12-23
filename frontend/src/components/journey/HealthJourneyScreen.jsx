@@ -3,9 +3,9 @@ import { AppContext } from '../../App';
 import API from '../../api';
 import { InlineMarkdown } from '../ask/AnswerText';
 import Icon from '../common/Icon';
-import { LedgerRow, monthLabel } from '../common/Ledger';
+import Ledger, { LedgerRow, monthLabel } from '../common/Ledger';
 import VisitCard from '../common/VisitCard';
-import { groupByVisit, todayISO } from '../../utils/format';
+import { catIcon, cur, groupByVisit, todayISO } from '../../utils/format';
 import { PageHeader, EmptyState } from '../common/ui';
 
 /** A short AI summary, written only when someone asks for it. */
@@ -36,7 +36,7 @@ function Summary({ sel }) {
     <div className={'ai-summary' + (open ? ' open' : '')}>
       <button className="summary-head" onClick={() => setOpen(o => !o)} aria-expanded={open}>
         <Icon name="auto_awesome" size={20} />
-        <span className="summary-title">AI summary</span>
+        <span className="summary-title">Your health so far, in short</span>
         <Icon name={open ? 'expand_less' : 'expand_more'} size={22} />
       </button>
       {open && (
@@ -59,6 +59,9 @@ function Summary({ sel }) {
 
 const PAGE = 20;
 
+/** A document that is in no visit, as a card of its own beside the visits. */
+export const LooseDocument = (props) => <li className="loose-doc"><ul><LedgerRow {...props} /></ul></li>;
+
 /** Visits, and anything that belongs to none, newest first under each month. */
 function Months({ records, openRecord, navigate, showUpload }) {
   const [shown, setShown] = useState(PAGE);
@@ -74,10 +77,10 @@ function Months({ records, openRecord, navigate, showUpload }) {
       {months.map(m => (
         <section key={m.key} aria-label={monthLabel(m.key)}>
           <h2 className="month-lbl">{monthLabel(m.key)}{m.key === todayISO().slice(0, 7) && <span className="month-now">This month</span>}</h2>
-          <ul className="rec-group recent-list">
+          <ul className="visit-list">
             {m.entries.map(e => (e.kind === 'visit'
               ? <VisitCard key={e.id} entry={e} onOpen={openRecord} onAdd={(v) => showUpload('auto', v)} onOpenVisit={(en) => navigate('visit-detail', { visitId: en.id })} />
-              : <LedgerRow key={e.id} r={e.record} onOpen={openRecord} />))}
+              : <LooseDocument key={e.id} r={e.record} onOpen={openRecord} />))}
           </ul>
         </section>
       ))}
@@ -86,20 +89,40 @@ function Months({ records, openRecord, navigate, showUpload }) {
   );
 }
 
-/** Everything for this person, in the order it happened. */
+const KINDS = [
+  [null, 'Visits'], ['prescription', 'Prescriptions'], ['lab_report', 'Reports'], ['bill', 'Bills'],
+];
+const NONE = { prescription: 'No prescriptions yet', lab_report: 'No reports yet', bill: 'No bills yet' };
+
+/** Everything for this person by date: as visits, or one kind of document. */
 export default function HealthJourneyScreen() {
-  const { sel, records, goBack, openRecord, navigate, showUpload } = useContext(AppContext);
+  const { sel, nav, updateNavParams, records, openRecord, navigate, showUpload } = useContext(AppContext);
+  const kind = nav.kind || null;
   const done = records.filter(r => r.status === 'done');
+  const visits = useMemo(() => groupByVisit(records).filter(e => e.kind === 'visit').length, [records]);
+  const ofKind = kind ? records.filter(r => r.document_category === kind && r.status !== 'failed') : [];
+  const spent = kind === 'bill' ? ofKind.reduce((n, r) => n + Number(r.bill_amount || 0), 0) : 0;
 
   return (
     <div>
-      <PageHeader title="Timeline" sub={records.length + (records.length === 1 ? ' record' : ' records')} onBack={goBack} />
+      <PageHeader title="Visits" sub={records.length ? visits + (visits === 1 ? ' visit' : ' visits') + ' · ' + records.length + (records.length === 1 ? ' document' : ' documents') : ''} />
       {!records.length ? (
-        <EmptyState icon="timeline" title="Nothing here yet">Records you add appear here in date order.</EmptyState>
+        <EmptyState icon="calendar_month" title="No visits yet"
+          action={<button className="btn btn-primary" onClick={() => showUpload()}><Icon name="add" size={18} /> Add a document</button>}>
+          Add a prescription and its visit appears here, with the reports and bills that go with it.
+        </EmptyState>
       ) : (
         <>
-          {done.length > 0 && <Summary key={sel?.id} sel={sel} />}
-          <Months key={sel?.id} records={records} openRecord={openRecord} navigate={navigate} showUpload={showUpload} />
+          <div className="chips" role="tablist" aria-label="What to show">
+            {KINDS.map(([k, label]) => (
+              <button key={label} role="tab" aria-selected={kind === k} className={'chip' + (kind === k ? ' active' : '')} onClick={() => updateNavParams({ kind: k })}>{label}</button>
+            ))}
+          </div>
+          {!kind && done.length > 0 && <Summary key={sel?.id} sel={sel} />}
+          {!kind && <Months key={sel?.id} records={records} openRecord={openRecord} navigate={navigate} showUpload={showUpload} />}
+          {spent > 0 && <p className="page-line">{cur(spent)} on {ofKind.length} {ofKind.length === 1 ? 'bill' : 'bills'}</p>}
+          {kind && ofKind.length > 0 && <Ledger key={kind + sel?.id} records={ofKind} onOpen={openRecord} />}
+          {kind && !ofKind.length && <EmptyState icon={catIcon(kind)} title={NONE[kind]}>Add one with the + button and it appears here.</EmptyState>}
         </>
       )}
     </div>

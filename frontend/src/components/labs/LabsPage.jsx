@@ -80,7 +80,7 @@ export default function LabsPage() {
       )}
 
       {reports.length === 0 && series.length === 0 ? (
-        <EmptyState icon="science" title="No lab reports yet"
+        <EmptyState icon="science" title="No reports yet"
           action={<button className="btn btn-primary" onClick={() => showUpload()}><Icon name="add" size={18} /> Add a report</button>}>
           Add a blood report and each test is tracked here over time.
         </EmptyState>

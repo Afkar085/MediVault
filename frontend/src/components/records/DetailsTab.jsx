@@ -123,7 +123,7 @@ export function DetailsForm({ record, form, setForm, formIsBill, formIsLab }) {
       <Field label="Type">
         <select className="field-inp" value={form.document_category} onChange={set('document_category')}>
           <option value="prescription">Prescription</option>
-          <option value="lab_report">Lab report</option>
+          <option value="lab_report">Report</option>
           <option value="bill">Bill</option>
           <option value="discharge_summary">Discharge summary</option>
           <option value="other">Other</option>

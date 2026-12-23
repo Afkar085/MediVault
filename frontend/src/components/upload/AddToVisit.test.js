@@ -134,3 +134,37 @@ test('an open document shows what else came from the same visit and opens it', a
   fireEvent.click(bill);
   expect(await screen.findByRole('dialog', { name: /record: radha medicals/i })).toBeInTheDocument();
 });
+
+const jpg = (n) => new File([new Uint8Array([n, 80, 78, 71])], 'page' + n + '.png', { type: 'image/png', lastModified: n });
+
+test('several files are different documents, unless said to be one', async () => {
+  API.post.mockResolvedValue({ data: { record_id: 'r-new', status: 'processing', duplicate: false } });
+  await start([PRESCRIPTION]);
+  for (const one of [false, true]) {
+    API.post.mockClear();
+    fireEvent.click(document.querySelector('.tab-add'));
+    const sheet = await screen.findByRole('dialog', { name: /add a document/i });
+    expect(within(sheet).queryByRole('button', { name: /^different documents/i })).toBeNull();  // nothing to ask yet
+    fireEvent.change(document.querySelector('[data-testid=add-files]'), { target: { files: [jpg(1), jpg(2)] } });
+    expect(within(sheet).getByRole('button', { name: /^different documents/i })).toHaveAttribute('aria-pressed', 'true');
+    if (one) fireEvent.click(within(sheet).getByRole('button', { name: /^one document/i }));
+    fireEvent.click(within(sheet).getByRole('button', { name: /^done/i }));
+    await waitFor(() => expect(API.post).toHaveBeenCalledTimes(1));
+    expect(API.post.mock.calls[0][1].get('one_document')).toBe(one ? 'true' : null);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  }
+});
+
+test('from a doctor’s page only the doctor is sent, so the date can choose the visit', async () => {
+  API.post.mockResolvedValue({ data: { record_id: 'r-new', status: 'processing', duplicate: false } });
+  await start([PRESCRIPTION]);
+  fireEvent.click(await screen.findByRole('button', { name: '1 doctor' }));
+  fireEvent.click(await screen.findByRole('button', { name: /visits with dr\. shreya/i }));
+  fireEvent.click(await screen.findByRole('button', { name: /^add to dr\. shreya/i }));
+  const sheet = await screen.findByRole('dialog', { name: /add a document/i });
+  fireEvent.change(document.querySelector('[data-testid=add-files]'), { target: { files: [png()] } });
+  fireEvent.click(within(sheet).getByRole('button', { name: /^done/i }));
+  await waitFor(() => expect(API.post).toHaveBeenCalledTimes(1));
+  const body = API.post.mock.calls[0][1];
+  expect([body.get('doctor_name'), body.get('document_date'), body.get('visit_id')]).toEqual(['DR. SHREYA', null, null]);
+});

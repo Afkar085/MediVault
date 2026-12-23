@@ -26,7 +26,12 @@ from app.services.record_pipeline import now, process_added_pages, process_ocr
 
 TOKEN_MINUTES = 10
 _PURPOSE = "read"
-_JOBS = {"new": process_ocr, "pages": process_added_pages}
+_JOBS = {
+    "new": process_ocr,
+    # The person said the pages are all one document.
+    "one": lambda *job: process_ocr(*job, together=True),
+    "pages": process_added_pages,
+}
 
 
 def reads_inside_requests() -> bool:

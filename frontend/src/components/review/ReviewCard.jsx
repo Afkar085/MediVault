@@ -7,7 +7,7 @@ import Icon from '../common/Icon';
 import { typeName } from '../common/Ledger';
 import VisitPicker from '../visits/VisitPicker';
 import LabResults, { labPayload } from '../labs/LabResults';
-import { dateVal, drN, fmt, getRecordFiles, thumbUrl } from '../../utils/format';
+import { cur, dateVal, drN, fmt, getRecordFiles, isUnchecked, thumbUrl, timeOf } from '../../utils/format';
 
 /**
  * Check what was read, straight after it was read.
@@ -26,7 +26,7 @@ import { dateVal, drN, fmt, getRecordFiles, thumbUrl } from '../../utils/format'
  */
 
 const TYPES = [
-  ['prescription', 'Prescription'], ['lab_report', 'Lab report'], ['bill', 'Bill'],
+  ['prescription', 'Prescription'], ['lab_report', 'Report'], ['bill', 'Bill'],
   ['discharge_summary', 'Discharge summary'], ['other', 'Other'],
 ];
 
@@ -45,6 +45,8 @@ const DOT_LABEL = {
   checking: 'Checking the medicine list',
   unchecked: 'Not checked against the list',
 };
+
+const SAME_UPLOAD_MS = 5 * 60 * 1000;
 
 export const LEAVE = 'Leave without saving? It stays under “to check” on Home.';
 
@@ -73,7 +75,11 @@ function Dot({ status }) {
 }
 
 export default function ReviewCard({ record, onClose }) {
-  const { setRecords, showToast, setReviewGuard } = useContext(AppContext);
+  const { records, setRecords, showToast, setReviewGuard, reviewNext } = useContext(AppContext);
+  // Several documents added together are checked one after another. Older ones
+  // wait on Home: adding one page should not mean checking eight.
+  const waiting = (records || []).filter(r => r.id !== record.id && r.profile_id === record.profile_id && isUnchecked(r)
+    && Math.abs(timeOf(r.created_at) - timeOf(record.created_at)) < SAME_UPLOAD_MS);
   const profileId = record.profile_id;
   const startFields = useMemo(() => fieldsOf(record), [record]);
   const startMeds = useMemo(() => medsOf(record), [record]);
@@ -179,6 +185,7 @@ export default function ReviewCard({ record, onClose }) {
       savedRef.current = true;
       setReviewGuard?.(null);
       setRecords(prev => prev.map(x => (x.id === r.data.id ? r.data : x)));
+      if (waiting.length && reviewNext) { reviewNext(waiting[0]); return; }
       showToast('Saved and checked');
       onClose();
     } catch (e) {
@@ -256,7 +263,7 @@ export default function ReviewCard({ record, onClose }) {
                 </span>
               ) : (
                 <button className="rv-val" onClick={() => startField(key)}>
-                  <span>{key === 'bill_amount' && form[key] ? '₹' + form[key] : shown(key)}</span><Icon name="edit" size={16} />
+                  <span>{key === 'bill_amount' && form[key] ? cur(form[key]) : shown(key)}</span><Icon name="edit" size={16} />
                 </button>
               )}
             </div>
@@ -344,7 +351,7 @@ export default function ReviewCard({ record, onClose }) {
 
       <div className="sheet-actions">
         <button className="btn btn-primary btn-block" onClick={save} disabled={saving || labOpen}>
-          {saving ? 'Saving…' : 'Save'}
+          {saving ? 'Saving…' : waiting.length ? 'Save, then check the next (' + waiting.length + ')' : 'Save'}
         </button>
       </div>
 
