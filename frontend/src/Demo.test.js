@@ -20,6 +20,15 @@ test('Try the demo opens a sample family with no account and no server', async (
   expect((await screen.findAllByText(/Leela Menon/)).length).toBeGreaterThan(0);
 });
 
+test('a link ending in ?demo opens the demo with no sign-in screen', async () => {
+  window.history.replaceState(null, '', '/?demo');
+  render(<App />);
+
+  expect(await screen.findByText(/, Asha$/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /try the demo/i })).toBeNull();
+  expect(window.location.search).toBe('');
+});
+
 test('the bar has Summary where Family was, and family lives in Profile', async () => {
   render(<App />);
   fireEvent.click(screen.getByRole('button', { name: /try the demo/i }));

@@ -20,6 +20,12 @@ export const setDemo = (on) => {
   } catch (e) { /* private mode: the demo just will not survive a reload */ }
 };
 
+/** A link ending in ?demo (the one on the resume) opens straight into the demo,
+ *  so someone with ten seconds never sees the sign-in screen. */
+export const demoAskedForByLink = () => {
+  try { return new URLSearchParams(window.location.search).has('demo'); } catch (e) { return false; }
+};
+
 const pageOf = (id) => (process.env.PUBLIC_URL || '') + '/demo/' + id + '.png';
 
 // Dates are counted back from today, so "taking now" is always true to the

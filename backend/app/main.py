@@ -116,3 +116,23 @@ def root():
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/health/db")
+@limiter.limit("30/minute")
+def health_db(request: Request):
+    """Answer only after one real read from the database.
+
+    Supabase pauses a free project after a week with too little database
+    activity, and /health never touches the database, so pinging it kept the
+    server awake while the database still went to sleep. This reads one id from
+    a small table and returns nothing from it. The scheduled ping calls this.
+    """
+    from app.database import supabase
+
+    try:
+        supabase.table("profiles").select("id").limit(1).execute()
+    except Exception as e:
+        logger.error("Database check failed: %s", e)
+        return JSONResponse({"status": "error", "database": "unreachable"}, status_code=503)
+    return {"status": "ok", "database": "ok"}

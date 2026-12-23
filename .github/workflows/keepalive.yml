@@ -1,34 +1,59 @@
 name: Keep backend awake
 
-# Pings the Render backend so the free-tier service does not spin down (Render
-# sleeps after ~15 min idle). Unlike a fixed-timeout uptime pinger, this retries
-# through a cold start instead of failing the moment the first request is slow —
-# which is why the external cron kept disabling itself.
+# Two things go to sleep on the free plans, and this keeps both awake:
 #
-# Runs on a public repo, so Actions minutes are free. The schedule can be delayed
-# by GitHub under load, so we run every 10 min to stay well inside the 15-min
-# sleep window even if a run slips a few minutes.
+# 1. The Render server sleeps after 15 minutes with no requests. Every run below
+#    sends one, and retries through a cold start instead of failing the moment
+#    the first request is slow (why the old external cron kept disabling itself).
+# 2. The Supabase database is paused after a week with too little database
+#    activity. /health never touched the database, so it slept anyway.
+#    /health/db does one real read, so every run counts as activity. If the
+#    database is paused or down the run fails, and GitHub emails you.
+#
+# GitHub also turns off scheduled workflows in a public repo after 60 days with
+# no commits. The weekly job re-enables this workflow through the API, which
+# resets that clock, so it keeps running in a quiet month.
+#
+# Public repo, so Actions minutes are free. GitHub can delay a schedule under
+# load, so we run every 10 min to stay inside the 15-min sleep window.
 
 on:
   schedule:
     - cron: "*/10 * * * *"
+    - cron: "17 3 * * 1"   # Mondays 03:17 UTC: renew the workflow (job below)
   workflow_dispatch: {}   # lets you trigger a ping manually from the Actions tab
 
 # If a slow run overruns into the next scheduled tick, skip rather than pile up.
 concurrency:
-  group: keepalive
+  group: keepalive-${{ github.event.schedule || 'manual' }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping /health (retries through cold start)
+      - name: Wake the server and read the database (retries through cold start)
         run: |
           curl -fsS \
             --max-time 120 \
             --retry 4 \
             --retry-delay 20 \
             --retry-all-errors \
-            https://medivault-lp0g.onrender.com/health
-          echo "\nBackend is awake."
+            https://medivault-lp0g.onrender.com/health/db
+          echo
+          echo "Server and database are awake."
+
+  renew:
+    # Only on the weekly tick, or when run by hand.
+    if: github.event.schedule == '17 3 * * 1' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Re-enable this workflow so the 60-day inactivity rule never turns it off
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/keepalive.yml/enable"
