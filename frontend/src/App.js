@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef, createContext, useMemo, lazy, Suspense } from 'react';
 import './index.css';
 import API, { setSessionExpiredHandler, setServerWakingHandler, setServerAwakeHandler } from './api';
-import { isDemo, setDemo } from './demo';
+import { demoAskedForByLink, isDemo, setDemo } from './demo';
 import { clearSession, hasSession } from './session';
 import { buildDocGroups, drN, isPending, isUnchecked, recentVisits, timeOf } from './utils/format';
 import { validateFiles, describeRejections, uploadErrorMessage } from './utils/uploads';
@@ -687,7 +687,15 @@ export default function App() {
   // the tab was closed is still a live session if its refresh token is good.
   // Rendering the app on the token alone meant a reload after an hour showed
   // the dashboard, fired a request, took a 401 and threw you back to sign-in.
-  const [loggedIn, setLoggedIn] = useState(() => hasSession() || isDemo());
+  const [loggedIn, setLoggedIn] = useState(() => {
+    // A real session wins over a ?demo link, so your own records are never hidden.
+    if (!hasSession() && demoAskedForByLink()) {
+      setDemo(true);
+      // Drop ?demo from the address and start on Home, as "Try the demo" does.
+      window.history.replaceState(pageState('home'), '', window.location.pathname);
+    }
+    return hasSession() || isDemo();
+  });
   const [expired, setExpired] = useState(false);
   useVisibleViewport();
 
