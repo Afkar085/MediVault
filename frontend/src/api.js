@@ -12,7 +12,10 @@ import {
 const NORMAL_TIMEOUT = 30000;
 const COLD_START_TIMEOUT = 75000;
 
-const BASE_URL = process.env.REACT_APP_API_URL || 'https://medivault-lp0g.onrender.com/api/v1';
+// The API runs on Vercel in Seoul, next to the database. The old server is
+// https://medivault-lp0g.onrender.com/api/v1: to go back, put it here. It is
+// still allowed in vercel.json, so nothing else has to change.
+const BASE_URL = process.env.REACT_APP_API_URL || 'https://medi-vault-evyu.vercel.app/api/v1';
 
 /** Just the scheme and host of the API, for a preconnect hint. Empty if the
  *  configured URL cannot be parsed, in which case the hint is simply skipped. */
