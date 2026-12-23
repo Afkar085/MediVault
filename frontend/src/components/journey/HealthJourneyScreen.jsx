@@ -73,10 +73,10 @@ function Months({ records, openRecord, navigate, showUpload }) {
     months[months.length - 1].entries.push(e);
   });
   return (
-    <div className="rec-list">
+    <div className="timeline">
       {months.map(m => (
-        <section key={m.key} aria-label={monthLabel(m.key)}>
-          <h2 className="month-lbl">{monthLabel(m.key)}{m.key === todayISO().slice(0, 7) && <span className="month-now">This month</span>}</h2>
+        <section key={m.key} className={'tl-month' + (m.key === todayISO().slice(0, 7) ? ' tl-now' : '')} aria-label={monthLabel(m.key)}>
+          <h2 className="tl-label">{monthLabel(m.key)}{m.key === todayISO().slice(0, 7) && <span className="month-now">This month</span>}</h2>
           <ul className="visit-list">
             {m.entries.map(e => (e.kind === 'visit'
               ? <VisitCard key={e.id} entry={e} onOpen={openRecord} onAdd={(v) => showUpload('auto', v)} onOpenVisit={(en) => navigate('visit-detail', { visitId: en.id })} />

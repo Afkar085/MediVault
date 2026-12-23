@@ -1,12 +1,13 @@
 import { useState, useContext } from 'react';
 import { AppContext } from '../../App';
 import {
-  fmt, fmtRel, drN, isPending, isFailed, failedOnService, isUnchecked, reviewReasons,
-  uniqueMedicines, getRecordFiles, possibleDuplicates, summaryOf, thumbUrl, groupByVisit } from '../../utils/format';
+  fmt, fmtRel, drN, drInitial, doctorHospital, isPending, isFailed, failedOnService, isUnchecked, reviewReasons,
+  uniqueMedicines, getRecordFiles, possibleDuplicates, thumbUrl, groupByVisit } from '../../utils/format';
 import Icon from '../common/Icon';
 import { LedgerRow, typeName } from '../common/Ledger';
 import VisitCard from '../common/VisitCard';
 import { EmptyState } from '../common/ui';
+import { clickable } from '../../utils/interaction';
 
 function greeting() {
   const h = new Date().getHours();
@@ -90,67 +91,74 @@ function Attention({ records, openRecord, openReview, retryRecord, navigate, dis
   );
 }
 
-/** What is being taken today, from the prescriptions' own dates and days. */
-function TakingNow({ records, sel, navigate, openRecord }) {
-  const now = summaryOf(records).now;
-  const everyDay = (sel.long_term_medicines || []).filter(m => m.name);
-  if (!now.length && !everyDay.length) return null;
-  const lines = [
-    ...now.map(m => ({ key: m.key, name: m.name, how: m.how, side: 'Day ' + m.day + ' of ' + m.days, part: m.day / m.days, open: () => openRecord(m.record) })),
-    ...everyDay.map(m => ({ key: 'd:' + m.name, name: m.name, how: [m.dosage, m.frequency].filter(Boolean).join(' · '), side: 'Every day', open: () => navigate('summary') })),
-  ];
-  return (
-    <section className="block">
-      <div className="block-head">
-        <h2>Taking now</h2>
-        {lines.length > 3 && <button className="link-btn" onClick={() => navigate('summary')}>See all {lines.length}</button>}
-      </div>
-      <ul className="rec-group">
-        {lines.slice(0, 3).map(m => (
-          <li key={m.key}>
-            <button className="now-row" onClick={m.open}>
-              <span className="now-main"><b>{m.name}</b>{m.how && <small>{m.how}</small>}</span>
-              <span className="now-side">{m.side}</span>
-              {m.part && <span className="now-bar" aria-hidden="true"><i style={{ width: Math.round(m.part * 100) + '%' }} /></span>}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/** Every kind of thing kept here, by name, with how many there are. */
-function Browse({ records, docGroups, navigate }) {
+/** Everything kept here, by kind, at a glance: one tap to any of it. */
+function Tiles({ records, docGroups, navigate }) {
   const saved = records.filter(r => !isFailed(r));
   const byCat = c => saved.filter(r => r.document_category === c).length;
   const tiles = [
-    { icon: 'description', label: 'Prescriptions', unit: 'prescription', n: byCat('prescription'), go: () => navigate('journey', { kind: 'prescription' }) },
-    { icon: 'science', label: 'Reports', unit: 'report', n: byCat('lab_report'), go: () => navigate('labs') },
-    { icon: 'receipt_long', label: 'Bills', unit: 'bill', n: byCat('bill'), go: () => navigate('journey', { kind: 'bill' }) },
-    { icon: 'medication', label: 'Medicines', unit: 'medicine', n: uniqueMedicines(records).length, go: () => navigate('search', { filter: 'Medicines' }) },
-    { icon: 'stethoscope', label: 'Doctors', unit: 'doctor', n: Object.keys(docGroups).filter(k => k !== 'unassigned').length, go: () => navigate('doctors') },
+    { icon: 'description', tone: 'rx', label: 'Prescriptions', unit: 'prescription', n: byCat('prescription'), go: () => navigate('journey', { kind: 'prescription' }) },
+    { icon: 'science', tone: 'lab', label: 'Reports', unit: 'report', n: byCat('lab_report'), go: () => navigate('labs') },
+    { icon: 'receipt_long', tone: 'bill', label: 'Bills', unit: 'bill', n: byCat('bill'), go: () => navigate('journey', { kind: 'bill' }) },
+    { icon: 'medication', tone: 'med', label: 'Medicines', unit: 'medicine', n: uniqueMedicines(records).length, go: () => navigate('search', { filter: 'Medicines' }) },
+    { icon: 'stethoscope', tone: 'dr', label: 'Doctors', unit: 'doctor', n: Object.keys(docGroups).filter(k => k !== 'unassigned').length, go: () => navigate('doctors') },
   ];
   return (
+    <div className="tiles">
+      {tiles.map(t => (
+        <button key={t.label} className="tile" onClick={t.go} aria-label={t.n + ' ' + t.unit + (t.n === 1 ? '' : 's')}>
+          <span className={'tile-icon tone-' + t.tone}><Icon name={t.icon} size={22} /></span>
+          <span className="tile-n">{t.n}</span>
+          <span className="tile-l">{t.label}</span>
+        </button>
+      ))}
+      <button className="tile tile-timeline" onClick={() => navigate('journey')} aria-label="Timeline of every visit">
+        <span className="tile-icon"><Icon name="timeline" size={22} /></span>
+        <span className="tile-n"><Icon name="arrow_forward" size={22} /></span>
+        <span className="tile-l">Timeline</span>
+      </button>
+    </div>
+  );
+}
+
+function Doctors({ docGroups, docNameMap, sortedDocs, navigate }) {
+  const top = sortedDocs.filter(k => k !== 'unassigned').slice(0, 3);
+  if (!top.length) return null;
+  return (
     <section className="block">
-      <div className="block-head"><h2>Everything saved</h2></div>
-      <div className="list-card">
-        {tiles.map(t => (
-          <button key={t.label} className="list-row" onClick={t.go} aria-label={t.n + ' ' + t.unit + (t.n === 1 ? '' : 's')}>
-            <span className="cat-icon tone-navy"><Icon name={t.icon} size={20} /></span>
-            <span className="list-row-body list-row-title">{t.label}</span>
-            <span className="browse-n">{t.n}</span>
-            <Icon name="chevron_right" size={20} style={{ color: 'var(--ink-4)' }} />
-          </button>
-        ))}
+      <div className="block-head">
+        <h2>Doctors</h2>
+        <button className="link-btn" onClick={() => navigate('doctors')}>See all</button>
       </div>
+      <ul className="plain-list">
+        {top.map(key => {
+          const visits = docGroups[key] || [];
+          const name = docNameMap[key] || key;
+          const specialty = visits.find(v => v.specialty)?.specialty || '';
+          const hospital = doctorHospital(visits);
+          const lastVisit = visits.map(v => v.document_date).filter(Boolean).sort().pop();
+          const open = () => navigate('doctor-detail', { doctorKey: key, doctorName: name, specialty, hospital });
+          return (
+            <li key={key}>
+              <div className="person-row" {...clickable(open, 'Visits with ' + drN(name))}>
+                <span className="avatar">{drInitial(name)}</span>
+                <span className="person-body">
+                  <b>{drN(name)}</b>
+                  <small>{[specialty, hospital].filter(Boolean).join(' · ') || (fmt(lastVisit) ? 'Last visit ' + fmt(lastVisit) : 'No visit date')}</small>
+                </span>
+                <span className="person-count" aria-label={visits.length + ' documents'}>{visits.length}</span>
+                <Icon name="chevron_right" size={20} />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
 
 export default function Dashboard() {
   const {
-    sel, records, loading, loadError, docGroups, dismissedDupes,
+    sel, records, loading, loadError, docGroups, docNameMap, sortedDocs, dismissedDupes,
     navigate, openRecord, openReview, refreshRecords, retryRecord, showUpload, justFiled, dismissFiled,
   } = useContext(AppContext);
   const filed = justFiled ? records.find(r => r.id === justFiled && r.status === 'done') : null;
@@ -212,9 +220,10 @@ export default function Dashboard() {
       )}
 
       {records.length > 0 && (
-        <button className="home-search" onClick={() => navigate('search')}>
-          <Icon name="search" size={20} /> Search a doctor, medicine or test
-        </button>
+        <div className="home-search">
+          <button className="home-search-find" onClick={() => navigate('search')}><Icon name="search" size={20} /> <span>Search your records</span></button>
+          <button className="home-search-ask" onClick={() => navigate('search', { mode: 'ask' })} aria-label="Ask a question about your records"><Icon name="auto_awesome" size={18} /> Ask</button>
+        </div>
       )}
 
       <Attention records={records} openRecord={openRecord} openReview={openReview} retryRecord={retryRecord} navigate={navigate} dismissedDupes={dismissedDupes} />
@@ -226,13 +235,7 @@ export default function Dashboard() {
         </EmptyState>
       ) : (
         <>
-          <div className="quick">
-            <button className="quick-btn" onClick={() => navigate('summary')}><Icon name="assignment" size={24} /><span>Show a doctor</span></button>
-            <button className="quick-btn" onClick={() => navigate('search', { mode: 'ask' })}><Icon name="chat_bubble" size={24} /><span>Ask a question</span></button>
-            <button className="quick-btn" onClick={() => showUpload('bill')}><Icon name="receipt_long" size={24} /><span>Add a bill</span></button>
-          </div>
-
-          <TakingNow records={records} sel={sel} navigate={navigate} openRecord={openRecord} />
+          <Tiles records={records} docGroups={docGroups} navigate={navigate} />
 
           <section className="block">
             <div className="block-head">
@@ -248,7 +251,7 @@ export default function Dashboard() {
             </ul>
           </section>
 
-          <Browse records={records} docGroups={docGroups} navigate={navigate} />
+          <Doctors docGroups={docGroups} docNameMap={docNameMap} sortedDocs={sortedDocs} navigate={navigate} />
         </>
       )}
     </div>

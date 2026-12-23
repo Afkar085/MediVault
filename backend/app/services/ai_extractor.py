@@ -1,7 +1,9 @@
 import json
 import logging
 import random
+import re
 import time
+from datetime import date, timedelta
 from groq import Groq
 from app.config import settings
 from app.services.model_finder import ask_text_model
@@ -69,6 +71,30 @@ def _ask(prompt: str):
     return None
 
 
+_NUMERIC_DATE = re.compile(r"(?<!\d)(\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{4}|\d{2})(?!\d)")
+
+
+def day_first(value, text: str):
+    """The date as an Indian document means it.
+
+    06/12/2026 is 6 December. The model sometimes reads it the American way and
+    files a report six months out. If the date it gave is only on the page
+    month-first, the day and month are put back; anything else is left alone.
+    """
+    try:
+        read = date.fromisoformat(str(value))
+    except ValueError:
+        return value
+    written = {(int(a), int(b), int(y) + (2000 if len(y) == 2 else 0)) for a, b, y in _NUMERIC_DATE.findall(text or "")}
+    if (read.day, read.month, read.year) in written or (read.month, read.day, read.year) not in written:
+        return value
+    try:
+        meant = date(read.year, read.day, read.month)
+    except ValueError:  # 12/25/2026 really is month-first
+        return value
+    return value if meant > date.today() + timedelta(days=1) else meant.isoformat()
+
+
 def extract_medical_data(ocr_text: str) -> dict:
     prompt = f"""
 You are a medical document parser. Extract structured information from this OCR text of a medical document.
@@ -116,7 +142,7 @@ Rules for medicines:
 - Each entry is an object with name, dosage, frequency and duration.
 
 Rules for document_date:
-- The date printed or written on the document, converted to YYYY-MM-DD. If no date is written, use null. Never use today's date.
+- The date printed or written on the document, converted to YYYY-MM-DD. These are Indian documents: the day comes first, so 06/12/2026 is 6 December 2026, "2026-12-06". If no date is written, use null. Never use today's date.
 
 Rules for bill_amount:
 - If this is a bill/invoice/receipt, extract the total amount as a number (no currency symbol)
@@ -143,7 +169,10 @@ Return only the JSON, no explanation.
             raw = raw.split("```")[1]
             if raw.startswith("json"):
                 raw = raw[4:]
-        return json.loads(raw)
+        data = json.loads(raw)
+        if isinstance(data, dict) and data.get("document_date"):
+            data["document_date"] = day_first(data["document_date"], ocr_text)
+        return data
     except (json.JSONDecodeError, IndexError, AttributeError) as e:
         # The model returned something that isn't valid JSON. Its output is the
         # patient's medical details, so only its shape is logged, never the text.

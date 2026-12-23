@@ -127,3 +127,26 @@ def test_a_permanent_error_is_not_retried(monkeypatch):
     monkeypatch.setattr(ai_extractor.client.chat.completions, "create", create)
     assert ai_extractor.extract_medical_data("some text") == {}
     assert attempts["n"] == 1
+
+
+@pytest.mark.parametrize("read, page, meant", [
+    ("2026-06-12", "Patient: A   Date: 06/12/2026", "2026-12-06"),   # the case that was filed six months out
+    ("2022-12-10", "Dt. 12-10-22", "2022-10-12"),
+    ("2026-12-06", "Date: 06/12/2026", "2026-12-06"),                 # read correctly
+    ("2025-12-25", "Date: 12/25/2025", "2025-12-25"),                 # can only be month-first
+    ("2026-06-12", "Date: 12 June 2026", "2026-06-12"),               # written in words
+    ("2026-06-12", "Printed 06/12/2026, taken 12/06/2026", "2026-06-12"),
+    ("2026-01-12", "Date: 01/12/2099", "2026-01-12"),                 # another year: not this date
+    (None, "x", None), ("soon", "06/12/2026", "soon"),
+])
+def test_dates_are_read_the_indian_way(monkeypatch, read, page, meant):
+    from datetime import date
+
+    from app.services import ai_extractor
+
+    class Day(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 23)
+    monkeypatch.setattr(ai_extractor, "date", Day)
+    assert ai_extractor.day_first(read, page) == meant
