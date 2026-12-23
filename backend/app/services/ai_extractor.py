@@ -138,3 +138,39 @@ Return only the JSON, no explanation.
             "Failed to parse extraction JSON (%s); %d characters returned", e, len(raw)
         )
         return {}
+
+
+def extract_lab_rows(ocr_text: str):
+    """Every test line on a lab report, copied as printed.
+
+    [] means there are none (a scan report, say); None means it could not be
+    asked, so it is worth trying again later.
+
+    Asked separately, and only for lab reports: a full blood panel is long, and
+    putting it in the main request would slow down every prescription.
+    """
+    prompt = f"""
+Copy the test results from this lab report. OCR text:
+
+{ocr_text}
+
+Return ONLY a JSON object:
+{{"results": [{{"test": "Haemoglobin", "result": "13.4", "unit": "g/dL", "normal_range": "12.0 - 15.5"}}]}}
+
+Rules:
+- One entry per test that has a result on this page, in the order printed.
+- Copy result, unit and normal_range exactly as printed. Do not convert, round or calculate anything.
+- "result" is only the measured value or word (for example "13.4", "<0.5", "Negative").
+- normal_range is the reference range printed for that test. If none is printed, use null. Never add one yourself.
+- Leave out headings, patient details, comments and tests with no result.
+- If there are no results, return {{"results": []}}.
+"""
+    response = _ask(prompt)
+    if response is None:
+        return None
+    try:
+        rows = json.loads(response.choices[0].message.content or "{}").get("results")
+        return rows if isinstance(rows, list) else None
+    except (json.JSONDecodeError, AttributeError, TypeError) as e:
+        logger.error("Failed to parse lab results (%s)", type(e).__name__)
+        return None

@@ -8,13 +8,14 @@ import { StatusPill } from '../common/ui';
 import { typeName } from '../common/Ledger';
 import { fmt, fmtRel, fmtDt, dateVal, drN, failureAdvice, failureTitle, getRecordDate, getRecordFiles, hasStoredDocument, isPending, reviewReasons, visitOf } from '../../utils/format';
 import MedsTab from './MedsTab';
+import LabResults from '../labs/LabResults';
 import { DetailsForm, DetailsView } from './DetailsTab';
 
 const FIELD_LABEL = {
   document_category: 'Type', document_date: 'Date', doctor_name: 'Doctor', hospital_name: 'Hospital',
   specialty: 'Specialty', diagnosis: 'Diagnosis', recommendations: 'Recommendations',
   bill_amount: 'Amount', bill_title: 'Bill title', bill_category: 'Bill category', bill_number: 'Bill number',
-  medicines: 'Medicines', document_type: 'Document type',
+  medicines: 'Medicines', lab_results: 'Results', document_type: 'Document type',
 };
 
 const UNSAVED_LABEL = { bill_title: 'bill title', bill_category: 'bill category', bill_number: 'bill number' };
@@ -30,7 +31,7 @@ const REVIEW_TEXT = { date: 'date', doctor: 'doctor', amount: 'amount' };
 const DISCARD = 'Discard your unsaved changes?';
 
 export default function RecordModal({ record, onClose }) {
-  const { sel, setRecords, showToast, showRecord, retryRecord, setLeaveGuard, docGroups, showUpload } = useContext(AppContext);
+  const { sel, setRecords, showToast, showRecord, retryRecord, setLeaveGuard, docGroups, showUpload, openReview, navigate } = useContext(AppContext);
   // A family-wide search result can belong to a member other than the selected
   // one, so trust the record rather than the current selection.
   const profileId = record.profile_id || sel?.id;
@@ -307,6 +308,20 @@ export default function RecordModal({ record, onClose }) {
                 {edited.has('medicines') && <i className="edited-tag">edited</i>}
               </h2>
               <MedsTab record={record} profileId={profileId} setRecords={setRecords} showRecord={showRecord} showToast={showToast} />
+            </section>
+          )}
+
+          {isLab && !editing && record.lab_results?.length > 0 && (
+            <section className="record-section" aria-labelledby="sec-labs">
+              <h2 id="sec-labs" className="section-lbl">
+                Results<span className="section-count">{record.lab_results.length}</span>
+                {edited.has('lab_results') && <i className="edited-tag">edited</i>}
+              </h2>
+              <LabResults results={record.lab_results} />
+              <div className="rv-edit-btns lab-links">
+                <button className="btn btn-secondary btn-sm" onClick={() => openReview(record)}>Fix a result</button>
+                <button className="btn btn-secondary btn-sm" onClick={() => navigate('labs')}>See over time</button>
+              </div>
             </section>
           )}
 

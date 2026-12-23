@@ -25,6 +25,8 @@ DOCUMENTS = {
     "lab_readable.png": (
         "LAB REPORT\nHospital: Lakeside Diagnostics\nDate: 2026-09-21\n"
         "Result: Haemoglobin 13.4 g/dL\nResult: WBC 11,200 /uL\n"
+        "Test: Haemoglobin | 13.4 | g/dL | 12.0 - 15.5\nTest: WBC count | 11,200 | /uL | 4,000 - 11,000\n"
+        "Test: Dengue NS1 | Negative | |\n"
     ),
     "bill_readable.png": (
         "INVOICE\nHospital: Lakeside Pharmacy\nDate: 2026-09-20\nTotal: 840.00\n"

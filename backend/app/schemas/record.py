@@ -70,6 +70,16 @@ class MedicineInput(BaseModel):
     duration: Optional[str] = Field(default=None, max_length=_SHORT)
 
 
+class LabResultInput(BaseModel):
+    """One line of a lab report, as corrected by a person."""
+
+    name: str = Field(min_length=1, max_length=120)
+    text: str = Field(min_length=1, max_length=120)
+    unit: Optional[str] = Field(default=None, max_length=40)
+    low: Optional[float] = Field(default=None, allow_inf_nan=False)
+    high: Optional[float] = Field(default=None, allow_inf_nan=False)
+
+
 class RecordUpdate(BaseModel):
     document_type: Optional[str] = Field(default=None, max_length=_SHORT)
     doctor_name: Optional[str] = Field(default=None, max_length=_SHORT)
@@ -85,6 +95,8 @@ class RecordUpdate(BaseModel):
     bill_number: Optional[str] = Field(default=None, max_length=_SHORT)
     # A record's medicines are replaced wholesale, so this is the whole list.
     medicines: Optional[List[MedicineInput]] = None
+    # Likewise the whole list of results on a lab report.
+    lab_results: Optional[List[LabResultInput]] = Field(default=None, max_length=80)
     # True when the person saved the review card: marks the record checked.
     # Not an edit to the record, so it is never written to the edit history.
     checked: Optional[bool] = None

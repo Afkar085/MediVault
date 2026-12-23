@@ -20,6 +20,7 @@ from app.services.document_files import UploadRejected
 from app.services.record_pipeline import (
     DOCUMENT_CATEGORIES, EXTRACTED_FIELDS, now, reextract,
 )
+from app.services.record_assembly import has_lab_column
 from app.services.storage import signed_url
 
 router = APIRouter()
@@ -268,6 +269,7 @@ def reextract_record(request: Request, profile_id: str, record_id: str, user_id:
     _assert_profile(profile_id, user_id)
     rows = supabase.table("records").select(
         "id, status, raw_ocr_text, bill_amount, " + ", ".join(EXTRACTED_FIELDS)
+        + (", lab_results" if has_lab_column() else "")
     ).eq("id", record_id).eq("profile_id", profile_id).execute().data
     if not rows:
         raise HTTPException(status_code=404, detail="Record not found")

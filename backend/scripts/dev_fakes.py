@@ -45,6 +45,7 @@ SCHEMA: Dict[str, List[str]] = {
         "updated_at", "embedding", "bill_title", "bill_category", "bill_number",
         "failure_reason",  # migration 008
         "checked_at",  # migration 010
+        "lab_results",  # migration 012
     ],
     "medicines": ["id", "record_id", "name", "dosage", "frequency", "duration"],
     "record_edits": ["id", "record_id", "field_name", "old_value", "new_value", "edited_at"],
@@ -521,6 +522,14 @@ class _Completions:
         # Tool loop: decline, so the app falls back to grounded retrieval (rag.py).
         if kwargs.get("tools"):
             return _Resp(None)
+
+        # The lines of a lab report: "Test: name | result | unit | normal range".
+        if kwargs.get("response_format") and prompt.lstrip().startswith("Copy the test results"):
+            rows = []
+            for m in re.finditer(r"^Test:\s*(.+)$", prompt, re.M):
+                name, *rest = [p.strip() for p in m.group(1).split("|")] + ["", "", ""]
+                rows.append({"test": name, "result": rest[0], "unit": rest[1] or None, "normal_range": rest[2] or None})
+            return _Resp(json.dumps({"results": rows}))
 
         # Structured extraction.
         if kwargs.get("response_format"):
