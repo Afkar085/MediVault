@@ -16,7 +16,7 @@
   <a href="https://github.com/Afkar085/MediVault/actions/workflows/ci.yml"><img src="https://github.com/Afkar085/MediVault/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/React-19-0d9488" alt="React 19" />
   <img src="https://img.shields.io/badge/FastAPI-Python%203.11-0d9488" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/tests-526%20backend%20%C2%B7%20233%20frontend-0d9488" alt="526 backend and 233 frontend tests" />
+  <img src="https://img.shields.io/badge/tests-526%20backend%20%C2%B7%20239%20frontend-0d9488" alt="526 backend and 239 frontend tests" />
 </p>
 
 ---
@@ -160,6 +160,8 @@ single sheet.
 ---
 
 ## Screenshots
+
+![Home on a laptop: a sidebar, the record counts, the latest visits and the doctors](screenshots/desktop-home.png)
 
 <table>
   <tr>

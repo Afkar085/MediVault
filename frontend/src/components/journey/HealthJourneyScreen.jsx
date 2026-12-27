@@ -115,8 +115,8 @@ export default function HealthJourneyScreen() {
               <button key={label} role="tab" aria-selected={kind === k} className={'chip' + (kind === k ? ' active' : '')} onClick={() => updateNavParams({ kind: k })}>{label}</button>
             ))}
           </div>
-          {!kind && done.length > 0 && <Summary key={sel?.id} sel={sel} />}
-          {!kind && <Months key={sel?.id} records={records} openRecord={openRecord} navigate={navigate} showUpload={showUpload} />}
+          {!kind && done.length > 0 && <Summary key={'summary-' + sel?.id} sel={sel} />}
+          {!kind && <Months key={'months-' + sel?.id} records={records} openRecord={openRecord} navigate={navigate} showUpload={showUpload} />}
           {spent > 0 && <p className="page-line">{cur(spent)} on {ofKind.length} {ofKind.length === 1 ? 'bill' : 'bills'}</p>}
           {kind && ofKind.length > 0 && <Ledger key={kind + sel?.id} records={ofKind} onOpen={openRecord} />}
           {kind && !ofKind.length && <EmptyState icon={catIcon(kind)} title={NONE[kind]}>Add one with the + button and it appears here.</EmptyState>}

@@ -1,10 +1,7 @@
 import { useContext } from 'react';
 import { AppContext } from '../../App';
 import Icon from '../common/Icon';
-
-const TOP_PAGES = ['home', 'journey', 'summary', 'profile'];
-// Screens reached from Home keep Home lit, so the bar always says where you are.
-const SECTION = { search: 'home', doctors: 'home', 'doctor-detail': 'journey', 'visit-detail': 'journey', review: 'home', records: 'home', labs: 'home', family: 'profile' };
+import { sectionOf } from './sections';
 
 function Tab({ id, label, icon, page, navigate }) {
   const on = page === id;
@@ -18,7 +15,7 @@ function Tab({ id, label, icon, page, navigate }) {
 
 export default function BottomNav() {
   const { nav, navigate, showUpload } = useContext(AppContext);
-  const page = TOP_PAGES.includes(nav.page) ? nav.page : SECTION[nav.page] || 'home';
+  const page = sectionOf(nav.page);
   return (
     <nav className="tabbar" aria-label="Main">
       <div className="tabbar-inner">
