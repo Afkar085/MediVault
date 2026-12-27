@@ -55,16 +55,24 @@ test('every item opens its page and is the one marked', async () => {
   expect(await screen.findByRole('heading', { name: 'Visits' })).toBeInTheDocument();
   go('For doctor');
   expect(await screen.findByRole('heading', { name: /taking now/i })).toBeInTheDocument();
-  go(/search/i);
-  expect(await screen.findByPlaceholderText(/doctor, medicine, hospital/i)).toBeInTheDocument();
+  go('Profile');
+  expect(await screen.findByRole('button', { name: /edit profile/i })).toBeInTheDocument();
   expect(marked()).toHaveLength(1);
-  expect(marked()[0]).toHaveTextContent('Search');
+  expect(marked()[0]).toHaveTextContent('Profile');
 
   fireEvent.click(screen.getByRole('button', { name: /add a document to the records/i }));
   expect(await screen.findByRole('dialog')).toBeInTheDocument();
 });
 
-test('the menu switches the person, opens the account, and closes with Escape', async () => {
+test('search is on Home once, not in the sidebar as well', async () => {
+  setWindow(true);
+  await openDemo();
+  expect(within(bar()).queryByRole('button', { name: /search/i })).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: /search your records/i }));
+  expect(await screen.findByPlaceholderText(/doctor, medicine, hospital/i)).toBeInTheDocument();
+});
+
+test('the name at the bottom only switches the person, and closes with Escape', async () => {
   setWindow(true);
   await openDemo();
 
@@ -75,13 +83,34 @@ test('the menu switches the person, opens the account, and closes with Escape', 
   expect(who()).toHaveFocus();
 
   fireEvent.click(who());
+  expect(screen.queryByRole('button', { name: /account/i })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /switch to ravi/i }));
   expect(await screen.findByRole('heading', { name: /, Ravi$/ })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /family and account/i })).toBeNull();
+});
+
+test('Profile shows what is saved about the person, and follows the switcher', async () => {
+  setWindow(true);
+  await openDemo();
+  fireEvent.click(within(bar()).getByRole('button', { name: 'Profile' }));
+
+  const asha = await screen.findByRole('region', { name: /asha's profile/i });
+  expect(within(asha).getByText('B+')).toBeInTheDocument();
+  expect(within(asha).getByText('Dust mites')).toBeInTheDocument();
+  expect(within(asha).getByText('Not added')).toBeInTheDocument();  // no daily medicines
+  // Asha is the card, so the list is only the others.
+  expect(screen.queryByRole('button', { name: 'Edit Asha' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Edit Ravi' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /sign out/i })).toBeInTheDocument();
 
   fireEvent.click(who());
-  fireEvent.click(screen.getByRole('button', { name: /family and account/i }));
-  expect(await screen.findByRole('button', { name: /sign out/i })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /switch to amma/i }));
+  const amma = await screen.findByRole('region', { name: /amma's profile/i });
+  expect(within(amma).getByText('Metformin 500 mg')).toBeInTheDocument();
+
+  fireEvent.click(within(amma).getByRole('button', { name: /edit profile/i }));
+  const dialog = await screen.findByRole('dialog', { name: /edit family member/i });
+  expect(within(dialog).getByDisplayValue('Amma')).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: /remove penicillin/i })).toBeInTheDocument();
 });
 
 test('a folded sidebar stays folded after a reload', async () => {

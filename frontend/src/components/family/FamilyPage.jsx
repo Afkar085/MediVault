@@ -3,6 +3,7 @@ import { AppContext } from '../../App';
 import API from '../../api';
 import Modal from '../common/Modal';
 import Icon from '../common/Icon';
+import MemberCard from './MemberCard';
 import HealthFields, { emptyHealth, healthOf, healthPayload } from './HealthFields';
 
 const RELATIONSHIPS = ['Self', 'Father', 'Mother', 'Spouse', 'Son', 'Daughter', 'Brother', 'Sister', 'Other'];
@@ -11,8 +12,11 @@ const RELATIONSHIPS = ['Self', 'Father', 'Mother', 'Spouse', 'Son', 'Daughter', 
  * The family list, with add and edit. It lives inside Profile and nowhere else:
  * it used to be reachable from the top toggle, a bottom tab and Profile, three
  * doors to one room. Switching whose records are shown is the toggle's job.
+ *
+ * On a desktop the person being viewed gets a full card, so the list is only
+ * the others, and what Profile passes in fills the two columns.
  */
-export default function FamilyPage() {
+export default function FamilyPage({ desktop = false, underCard = null, underList = null }) {
   const { profiles, sel, addProfile, updateProfile, removeProfile, showToast, navigate, nav, updateNavParams } = useContext(AppContext);
   const [modal, setModal] = useState(null); // null | 'add' | profile object being edited
   const [form, setForm] = useState({ name: '', relationship: '' });
@@ -84,12 +88,14 @@ export default function FamilyPage() {
 
   const editing = modal && modal !== 'add';
 
-  return (
-    <div>
-      <h2 className="eyebrow eyebrow-section">Family</h2>
+  const listed = desktop ? profiles.filter(p => p.id !== sel?.id) : profiles;
 
-      <div className="list-card">
-        {profiles.map(p => (
+  const list = (
+    <>
+      <h2 className="eyebrow eyebrow-section">{desktop && sel && listed.length > 0 ? 'Rest of the family' : 'Family'}</h2>
+
+      {listed.length > 0 && <div className="list-card">
+        {listed.map(p => (
           <div key={p.id} className={'list-row' + (sel?.id === p.id ? ' selected' : '')}>
             <div className={'avatar' + (sel?.id === p.id ? ' avatar-teal' : '')}>{p.name[0].toUpperCase()}</div>
             <div className="list-row-body">
@@ -102,9 +108,20 @@ export default function FamilyPage() {
             </button>
           </div>
         ))}
-      </div>
+      </div>}
 
       <button className="dashed-btn" onClick={openAdd}><Icon name="person_add" size={18} /> Add a family member</button>
+    </>
+  );
+
+  return (
+    <div>
+      {desktop ? (
+        <div className="profile-cols">
+          <div>{sel && <MemberCard member={sel} onEdit={() => openEdit(sel)} />}{underCard}</div>
+          <div>{list}{underList}</div>
+        </div>
+      ) : list}
 
       {modal && !confirmDel && (
         <Modal onClose={closeModal} boxClassName="add-modal" label={editing ? 'Edit family member' : 'Add family member'}>

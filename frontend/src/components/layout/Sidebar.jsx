@@ -4,11 +4,11 @@ import Logo from '../common/Logo';
 import Icon from '../common/Icon';
 import { sectionOf } from './sections';
 
-function Item({ icon, label, on, onClick, ariaLabel }) {
+function Item({ icon, label, on, onClick }) {
   return (
     <li>
       <button className={'side-item' + (on ? ' on' : '')} aria-current={on ? 'page' : undefined}
-        aria-label={ariaLabel} title={label} onClick={onClick}>
+        title={label} onClick={onClick}>
         <Icon name={icon} size={22} fill={on} />
         <span className="side-label">{label}</span>
       </button>
@@ -16,9 +16,9 @@ function Item({ icon, label, on, onClick, ariaLabel }) {
   );
 }
 
-/** Whose records are on screen, with the family and the account one click away. */
+/** Whose records are on screen. Only switches: seeing and editing the person is Profile's job. */
 function MemberMenu() {
-  const { profiles, sel, setSel, navigate, nav } = useContext(AppContext);
+  const { profiles, sel, setSel, nav } = useContext(AppContext);
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
   const buttonRef = useRef(null);
@@ -42,14 +42,23 @@ function MemberMenu() {
     };
   }, [open]);
 
-  const pick = (p) => { setOpen(false); if (p.id !== sel?.id) setSel(p); };
-  const name = sel ? sel.name : 'Account';
+  const pick = (p) => { setOpen(false); if (p.id !== sel?.id) setSel(p, sectionOf(nav.page) === 'profile'); };
+
+  if (!sel) return null;
+  const who = (
+    <>
+      <span className="avatar avatar-teal">{sel.name[0].toUpperCase()}</span>
+      <span className="side-label switcher-text"><b>{sel.name}</b><small>{sel.relationship}</small></span>
+    </>
+  );
+  // Nobody to switch to: a name, not a button that does nothing.
+  if (profiles.length < 2) return <div className="side-member"><div className="side-who side-who-only" title={sel.name}>{who}</div></div>;
 
   return (
     <div className="side-member" ref={rootRef}>
       {open && (
         <div className="side-menu" id="side-menu">
-          {profiles.length > 0 && <p className="side-menu-lbl">Family</p>}
+          <p className="side-menu-lbl">Whose records</p>
           <ul className="side-menu-list">
             {profiles.map(p => (
               <li key={p.id}>
@@ -62,27 +71,26 @@ function MemberMenu() {
               </li>
             ))}
           </ul>
-          <button className="side-menu-row side-menu-account" onClick={() => { setOpen(false); navigate('profile'); }}>
-            <Icon name="person" size={20} /> Family and account
-          </button>
         </div>
       )}
-      <button ref={buttonRef} className={'side-who' + (open || sectionOf(nav.page) === 'profile' ? ' on' : '')}
-        aria-expanded={open} aria-controls={open ? 'side-menu' : undefined} title={name}
-        aria-label={sel ? 'Switch family member or open your account, currently ' + sel.name : 'Your account'}
+      <button ref={buttonRef} className={'side-who' + (open ? ' on' : '')}
+        aria-expanded={open} aria-controls={open ? 'side-menu' : undefined} title={sel.name}
+        aria-label={'Switch family member, currently ' + sel.name}
         onClick={() => setOpen(o => !o)}>
-        <span className="avatar avatar-teal">{name[0].toUpperCase()}</span>
-        <span className="side-label switcher-text"><b>{name}</b>{sel?.relationship && <small>{sel.relationship}</small>}</span>
+        {who}
         <Icon name="unfold_more" size={20} />
       </button>
     </div>
   );
 }
 
-/** The app's navigation on a laptop or desktop. Phones and tablets have TopBar and BottomNav. */
+/**
+ * The app's navigation on a laptop or desktop. Phones and tablets have TopBar and BottomNav.
+ * Search is not here: Home opens with it.
+ */
 export default function Sidebar({ slim, onToggle }) {
   const { nav, navigate, showUpload } = useContext(AppContext);
-  const page = nav.page === 'search' ? 'search' : sectionOf(nav.page);
+  const page = sectionOf(nav.page);
   return (
     <header className="side">
       <div className="side-top">
@@ -102,8 +110,8 @@ export default function Sidebar({ slim, onToggle }) {
         <ul className="side-list">
           <Item icon="home" label="Home" on={page === 'home'} onClick={() => navigate('home')} />
           <Item icon="calendar_month" label="Visits" on={page === 'journey'} onClick={() => navigate('journey')} />
-          <Item icon="search" label="Search" ariaLabel="Search the records" on={page === 'search'} onClick={() => navigate('search')} />
           <Item icon="assignment" label="For doctor" on={page === 'summary'} onClick={() => navigate('summary')} />
+          <Item icon="person" label="Profile" on={page === 'profile'} onClick={() => navigate('profile')} />
         </ul>
       </nav>
       <MemberMenu />

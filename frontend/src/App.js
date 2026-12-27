@@ -447,9 +447,10 @@ function MainApp({ onLogout }) {
   const { docGroups, docNameMap, sortedDocs } = useMemo(() => buildDocGroups(records), [records]);
   const visits = useMemo(() => recentVisits(records, Infinity), [records]);
 
-  const handleSelChange = useCallback((profile) => {
+  // Home, unless the screen is about the person: Profile then shows the new one.
+  const handleSelChange = useCallback((profile, stay = false) => {
     setSel(profile);
-    navigate('home');
+    if (!stay) navigate('home');
   }, [navigate]);
 
   const addProfile = useCallback((profile) => {

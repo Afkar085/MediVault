@@ -63,9 +63,12 @@ const build = () => {
   // filed with the visit it was for.
   const migraine = { id: 'demo-visit-1', doctor_name: 'Dr. Leela Menon', visit_date: daysAgo(2), hospital_name: 'City Hospital' };
   const profiles = [
-    { id: 'demo-asha', name: 'Asha', relationship: 'Self' },
-    { id: 'demo-ravi', name: 'Ravi', relationship: 'Son' },
-    { id: 'demo-amma', name: 'Amma', relationship: 'Mother' },
+    { id: 'demo-asha', name: 'Asha', relationship: 'Self', blood_group: 'B+', allergies: ['Dust mites'], conditions: ['Migraine'], long_term_medicines: [] },
+    { id: 'demo-ravi', name: 'Ravi', relationship: 'Son', blood_group: 'O+', allergies: [], conditions: [], long_term_medicines: [] },
+    {
+      id: 'demo-amma', name: 'Amma', relationship: 'Mother', blood_group: 'O+', allergies: ['Penicillin'], conditions: ['Sugar (diabetes)', 'BP'],
+      long_term_medicines: [{ name: 'Metformin 500 mg', frequency: '1-0-1', for_what: 'sugar' }],
+    },
   ];
   const records = [
     record('d1', 'demo-asha', 2, {
