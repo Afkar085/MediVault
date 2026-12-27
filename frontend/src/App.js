@@ -7,8 +7,10 @@ import { buildDocGroups, drN, isPending, isUnchecked, recentVisits, timeOf } fro
 import { validateFiles, describeRejections, uploadErrorMessage } from './utils/uploads';
 import { postFiles, resumeReading, startReading } from './utils/sendFiles';
 import useVisibleViewport from './hooks/useVisibleViewport';
+import useDesktop from './hooks/useDesktop';
 
 import AuthScreen from './components/auth/AuthScreen';
+import Sidebar from './components/layout/Sidebar';
 import TopBar from './components/layout/TopBar';
 import BottomNav from './components/layout/BottomNav';
 import Dashboard from './components/dashboard/Dashboard';
@@ -72,6 +74,11 @@ export const AppContext = createContext(null);
 
 const POLL = 4000;
 const STALE_AFTER = 60 * 1000;
+
+// Whether the desktop sidebar is folded to icons. Per device, like any app's.
+const savedSlim = () => {
+  try { return localStorage.getItem('mv_sidebar') === 'slim'; } catch (e) { return false; }
+};
 
 const savedMember = () => {
   try { return localStorage.getItem('mv_member'); } catch (e) { return null; }
@@ -662,6 +669,13 @@ function MainApp({ onLogout }) {
 
   usePrefetchedScreens();
 
+  const desktop = useDesktop();
+  const [slim, setSlim] = useState(savedSlim);
+  const toggleSidebar = () => {
+    try { localStorage.setItem('mv_sidebar', slim ? 'wide' : 'slim'); } catch (e) { /* storage unavailable */ }
+    setSlim(!slim);
+  };
+
   const renderPage = () => {
     // No screen may say "nothing here yet" before that is known. To someone with
     // years of records it reads as everything being gone. Signing out must
@@ -689,9 +703,9 @@ function MainApp({ onLogout }) {
 
   return (
     <AppContext.Provider value={ctx}>
-      <div className="app">
+      <div className={'app' + (desktop ? ' has-side' + (slim ? ' side-slim' : '') : '')}>
         <a className="skip-link" href="#main">Skip to content</a>
-        <TopBar />
+        {desktop ? <Sidebar slim={slim} onToggle={toggleSidebar} /> : <TopBar />}
         {isDemo() && (
           <div className="demo-banner" role="status">Demo with a sample family. Nothing here is real, and nothing is saved.</div>
         )}
@@ -704,7 +718,7 @@ function MainApp({ onLogout }) {
         <main className="page" id="main" tabIndex={-1}>
           <Suspense fallback={Loading}>{renderPage()}</Suspense>
         </main>
-        <BottomNav />
+        {!desktop && <BottomNav />}
 
         {addOpen && sel && (
           <Suspense fallback={Loading}>

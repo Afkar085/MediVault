@@ -218,21 +218,23 @@ export default function Dashboard() {
         <>
           <Tiles records={records} docGroups={docGroups} navigate={navigate} />
 
-          <section className="block">
-            <div className="block-head">
-              <h2>Latest visits</h2>
-              <button className="link-btn" onClick={() => navigate('journey')}>See all</button>
-            </div>
-            {/* Failed documents are already listed above, with their actions. */}
-            <ul className="visit-list">
-              {groupByVisit(saved).slice(0, 3).map(e => (e.kind === 'visit'
-                ? <VisitCard key={e.id} entry={e} onOpen={openRecord} onAdd={(v) => showUpload('auto', v)}
-                    onOpenVisit={(en) => navigate('visit-detail', { visitId: en.id })} />
-                : <LooseDocument key={e.id} r={e.record} onOpen={openRecord} />))}
-            </ul>
-          </section>
+          <div className="home-cols">
+            <section className="block">
+              <div className="block-head">
+                <h2>Latest visits</h2>
+                <button className="link-btn" onClick={() => navigate('journey')}>See all</button>
+              </div>
+              {/* Failed documents are already listed above, with their actions. */}
+              <ul className="visit-list">
+                {groupByVisit(saved).slice(0, 3).map(e => (e.kind === 'visit'
+                  ? <VisitCard key={e.id} entry={e} onOpen={openRecord} onAdd={(v) => showUpload('auto', v)}
+                      onOpenVisit={(en) => navigate('visit-detail', { visitId: en.id })} />
+                  : <LooseDocument key={e.id} r={e.record} onOpen={openRecord} />))}
+              </ul>
+            </section>
 
-          <Doctors docGroups={docGroups} docNameMap={docNameMap} sortedDocs={sortedDocs} navigate={navigate} />
+            <Doctors docGroups={docGroups} docNameMap={docNameMap} sortedDocs={sortedDocs} navigate={navigate} />
+          </div>
         </>
       )}
     </div>
