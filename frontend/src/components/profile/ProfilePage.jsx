@@ -6,9 +6,11 @@ import FamilyPage from '../family/FamilyPage';
 import Icon from '../common/Icon';
 import Modal from '../common/Modal';
 import { PageHeader } from '../common/ui';
+import useDesktop from '../../hooks/useDesktop';
 
 export default function ProfilePage() {
   const { onLogout, sel, profiles, deleteAccount, showToast } = useContext(AppContext);
+  const desktop = useDesktop();
   const [confirmDel, setConfirmDel] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -35,21 +37,9 @@ export default function ProfilePage() {
     onLogout();
   };
 
-  return (
-    <div>
-      <PageHeader title="Profile" />
-
-      <div className="card profile-card">
-        <div className="avatar avatar-lg avatar-teal">{sel?.name?.[0]?.toUpperCase() || '?'}</div>
-        <div>
-          <div className="profile-name">{sel?.name || 'No member selected'}</div>
-          <div className="profile-sub">{profiles.length} {profiles.length === 1 ? 'family member' : 'family members'}</div>
-        </div>
-      </div>
-
-      <FamilyPage />
-
-      {/* Information, not controls: these used to look tappable and did nothing. */}
+  // Information, not controls: these used to look tappable and did nothing.
+  const privacy = (
+    <>
       <h2 className="eyebrow eyebrow-section">Privacy</h2>
       <div className="card info-card">
         <div className="info-item">
@@ -65,20 +55,41 @@ export default function ProfilePage() {
           <p>Details are read automatically and may contain mistakes. Not medical advice.</p>
         </div>
       </div>
+    </>
+  );
 
-      <div className="list-card">
-        <button className="list-row" onClick={signOut}>
-          <div className="cat-icon tone-neutral"><Icon name="logout" size={18} /></div>
-          <div className="list-row-body"><div className="list-row-title">Sign out</div></div>
-        </button>
-        <button className="list-row danger" onClick={() => setConfirmDel(true)}>
-          <div className="cat-icon tone-danger"><Icon name="delete_forever" size={18} /></div>
-          <div className="list-row-body">
-            <div className="list-row-title">Delete account</div>
-            <div className="list-row-sub">Removes everything for good</div>
-          </div>
-        </button>
-      </div>
+  const account = (
+    <div className="list-card">
+      <button className="list-row" onClick={signOut}>
+        <div className="cat-icon tone-neutral"><Icon name="logout" size={18} /></div>
+        <div className="list-row-body"><div className="list-row-title">Sign out</div></div>
+      </button>
+      <button className="list-row danger" onClick={() => setConfirmDel(true)}>
+        <div className="cat-icon tone-danger"><Icon name="delete_forever" size={18} /></div>
+        <div className="list-row-body">
+          <div className="list-row-title">Delete account</div>
+          <div className="list-row-sub">Removes everything for good</div>
+        </div>
+      </button>
+    </div>
+  );
+
+  return (
+    <div>
+      <PageHeader title="Profile" />
+
+      {!desktop && <div className="card profile-card">
+        <div className="avatar avatar-lg avatar-teal">{sel?.name?.[0]?.toUpperCase() || '?'}</div>
+        <div>
+          <div className="profile-name">{sel?.name || 'No member selected'}</div>
+          <div className="profile-sub">{profiles.length} {profiles.length === 1 ? 'family member' : 'family members'}</div>
+        </div>
+      </div>}
+
+      <FamilyPage desktop={desktop} underCard={privacy} underList={account} />
+
+      {!desktop && privacy}
+      {!desktop && account}
 
       <p className="version-note">MediVault 2.1</p>
 

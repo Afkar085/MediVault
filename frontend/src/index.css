@@ -916,6 +916,7 @@ input[type=date].field-inp::-webkit-date-and-time-value { text-align: left; }
 .side-member { position: relative; margin: 8px -12px 0; padding: 12px 12px 0; border-top: 1px solid var(--line); }
 .side-who { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 6px 8px 6px 6px; border-radius: var(--r); text-align: left; }
 .side-who:hover, .side-who.on { background: var(--fill); }
+.side-who-only:hover { background: none; }
 .side-who .avatar, .side-menu .avatar { width: 36px; height: 36px; font-size: 14px; }
 .side-who > .icon { color: var(--ink-3); }
 .side-who b { overflow: hidden; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
@@ -928,13 +929,23 @@ input[type=date].field-inp::-webkit-date-and-time-value { text-align: left; }
 .side-menu-row.on { background: var(--navy-50); }
 .side-menu-row > .icon { flex-shrink: 0; color: var(--navy-800); }
 .side-menu-row b { overflow-wrap: anywhere; }
-.side-menu-account { min-height: 46px; margin-top: 6px; font-weight: 600; color: var(--ink-2); box-shadow: 0 -7px 0 -6px var(--line); }
 
 /* Folded to icons: names stay for screen readers and as tooltips. */
 .side-slim .side-top { flex-direction: column; }
 .side-slim .side-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .side-slim .side-who { justify-content: center; padding: 6px 0; }
 .side-slim .side-who > .icon { display: none; }
+
+/* Profile: the person in full, then the rest of the family and the account. */
+.member-card { padding: 0; margin-bottom: 14px; }
+.member-card-head { display: flex; align-items: center; gap: 16px; padding: 20px; border-bottom: 1px solid var(--line); }
+.member-card-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.member-card .profile-name { font-size: 22px; line-height: 1.25; letter-spacing: -0.02em; }
+.member-card .dl-row { grid-template-columns: 140px minmax(0, 1fr); align-items: baseline; padding: 15px 20px; }
+.member-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.member-pills .pill { font-size: 14px; }
+.member-meds li + li { margin-top: 6px; }
+.profile-cols .dashed-btn { margin-bottom: 24px; }
 
 /* Room to spare: Home puts the doctors beside the visits, and buttons are as
    wide as what they say instead of as wide as the page. */
@@ -951,5 +962,7 @@ input[type=date].field-inp::-webkit-date-and-time-value { text-align: left; }
 @media (min-width: 1200px) {
   .has-side .home-cols { display: grid; grid-template-columns: minmax(0, 1fr) 312px; align-items: start; gap: 0 24px; }
   .has-side .home-cols > :only-child { grid-column: 1 / -1; }
+  .profile-cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; gap: 0 24px; }
+  .profile-cols > :last-child > .eyebrow-section:first-child { margin-top: 0; }
 }
 @media print { .has-side { padding-left: 0; transition: none; } }
